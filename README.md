@@ -27,11 +27,11 @@ tools\sunxi\sunxi-fel.exe -p spiflash-write 0x0000A000 rtthread.bin
 ```
 
 The purpose of copying the bootloader self to the DDR RAM is to perform the image copy faster<br>
-Although the bootloader ends up running in DDR RAM, it theoretically cannot exceed the SRAM size(40KB)<br>
+Although the bootloader ends up running in DDR RAM, its text and data cannot exceed the SRAM size(40KB)<br>
 It is worth noting that the bootloader runtime used the 0x81F80000 address of DDR RAM<br>
 
 If F1C100s is used, the 0x81F80000 address only has 512KB of space behind it<br>
-Therefore, the code, variables, and constants of the bootloader must not be larger than 512KB
+Therefore, the text, data, and bss of the bootloader must not be larger than 512KB.
 
 ### Startup Log
 ```

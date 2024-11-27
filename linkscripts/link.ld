@@ -1,105 +1,93 @@
-OUTPUT_FORMAT("elf32-littlearm", "elf32-bigarm", "elf32-littlearm")
+OUTPUT_FORMAT("elf32-littlearm", "elf32-littlearm", "elf32-littlearm")
 OUTPUT_ARCH(arm)
 ENTRY(_start)
 
-STACK_UND_SIZE = 0x10000;
-STACK_ABT_SIZE = 0x10000;
-STACK_IRQ_SIZE = 0x10000;
-STACK_FIQ_SIZE = 0x10000;
-STACK_SRV_SIZE = 0x40000;
+SRAM_START_ADDRESS = 0x00000000;
+SRAM_SIZE = 39k;            /* F1C100s SRAM is 40KB, But the stack of FEL needs to be preserved */
+RUN_ADDRESS = 0x81F80000;   /* offset to DRAM 31.5MB */
+MIN_STACK_SIZE = 0x04; 	    /* 4B */
+STACK_SIZE = 0x1000; 	    /* 4KB */
+
+/* Memory Spaces Definitions */
+MEMORY
+{
+  	sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE - 32
+    share (rwx) : ORIGIN = SRAM_START_ADDRESS + SRAM_SIZE - 32, LENGTH = 32
+}
 
 SECTIONS
 {
-	. = 0x00000000;
 	.text :
 	{
 		PROVIDE(__image_start = .);
 		PROVIDE(__spl_start = .);
-		build/bootloader/spl/start.o
-		*(.text*)
-		*(.init.text)
-		*(.exit.text)
-		*(.glue*)
+		KEEP(*(.boot0_head))            /* Boot0 header */
+		build/bootloader/spl/start.o    /* Startup code */
+        *(.text .text.*)                /* remaining code */
+        *(.rodata .rodata*)             /* read-only data (constants) */
 		*(.note.gnu.build-id)
-	}
-	__spl_size = SIZEOF(.text);
+	} > sram
 
-	.ARM.exidx ALIGN(8) :
-	{
-		PROVIDE (__exidx_start = .);
-		*(.ARM.exidx*)
-		PROVIDE (__exidx_end = .);
-	}
+    . = ALIGN(16);
+  	.data : 
+    {
+        *(.data) 
+    } > sram
 
-	.ARM.extab ALIGN(8) :
-	{
-		PROVIDE (__extab_start = .);
-		*(.ARM.extab*)
-		PROVIDE (__extab_end = .);
-	}
+    PROVIDE(__spl_end = .);
+    PROVIDE(__spl_size = __spl_end - __spl_start);
+    PROVIDE(__spl_run_address = RUN_ADDRESS);
 
-	.rodata ALIGN(8) :
-	{
-		PROVIDE(__rodata_start = .);
-		*(SORT_BY_ALIGNMENT(SORT_BY_NAME(.rodata*)))
-		PROVIDE(__rodata_end = .);
-	}
+	/* .bss section which is used for uninitialized data */
+    .bss (NOLOAD):
+    {
+        . = ALIGN(4);
+        PROVIDE(__bss_start = .);
+        *(.bss .bss.*)
+        *(COMMON)
+        . = ALIGN(4);
+        PROVIDE(__bss_end = .);
+    } > sram
 
-	.data ALIGN(8) :
-	{
-		PROVIDE(__data_start = .);
-		*(.data*)
-		. = ALIGN(8);
-  		PROVIDE(__data_end = .);
-		PROVIDE(__image_end = .);
-	}
+    /* The range of shared memory used for flags */
+    .share_range (NOLOAD):
+    {
+        . = ALIGN(4);
+        PROVIDE(__sram_share_range_start = .);
+        KEEP(*(.sram_share_range))
+        PROVIDE(__sram_share_range_end = .);
+        . = ALIGN(4);
+    } > share
 
-	.bss ALIGN(8) (NOLOAD) :
-	{
-		PROVIDE(__bss_start = .);
-		*(.bss*)
-		*(.sbss*)
-		*(COMMON)
-		. = ALIGN(8);
-		PROVIDE(__bss_end = .);
-	}
+	.stack :
+    {
+        . = ALIGN(8);
+        /* UND stack section */
+        __stack_und_start = .;
+        . += MIN_STACK_SIZE;
+        __stack_und_end = .;
+        /* ABT stack section */
+        __stack_abt_start = .;
+        . += MIN_STACK_SIZE;
+        __stack_abt_end = .;
+        /* IRQ stack section */
+        __stack_irq_start = .;
+        . += MIN_STACK_SIZE;
+        __stack_irq_end = .;
+        /* FIQ stack section */
+        __stack_fiq_start = .;
+        . += MIN_STACK_SIZE;
+        __stack_fiq_end = .;
+        /* SYS stack section */
+        __stack_sys_start = .;
+        . += STACK_SIZE;
+        __stack_sys_end = .;
+        /* SVC stack section */
+        __stack_svc_start = .;
+        . += STACK_SIZE;
+        __stack_svc_end = .;
+    } > sram
 
-	.stack ALIGN(8) (NOLOAD) :
-	{
-		PROVIDE(__stack_start = .);
-		PROVIDE(__stack_und_start = .);
-		. += STACK_UND_SIZE;
-		PROVIDE(__stack_und_end = .);
-		. = ALIGN(8);
-		PROVIDE(__stack_abt_start = .);
-		. += STACK_ABT_SIZE;
-		PROVIDE(__stack_abt_end = .);
-		. = ALIGN(8);
-		PROVIDE(__stack_irq_start = .);
-		. += STACK_IRQ_SIZE;
-		PROVIDE(__stack_irq_end = .);
-		. = ALIGN(8);
-		PROVIDE(__stack_fiq_start = .);
-		. += STACK_FIQ_SIZE;
-		PROVIDE(__stack_fiq_end = .);
-		. = ALIGN(8);
-		PROVIDE(__stack_srv_start = .);
-		. += STACK_SRV_SIZE;
-		PROVIDE(__stack_srv_end = .);
-		. = ALIGN(8);
-		PROVIDE(__stack_end = .);
-	}
-
-	.stab 0 : { *(.stab) }
-	.stabstr 0 : { *(.stabstr) }
-	.stab.excl 0 : { *(.stab.excl) }
-	.stab.exclstr 0 : { *(.stab.exclstr) }
-	.stab.index 0 : { *(.stab.index) }
-	.stab.indexstr 0 : { *(.stab.indexstr) }
-	.comment 0 : { *(.comment) }
-	.debug_abbrev 0 : { *(.debug_abbrev) }
-	.debug_info 0 : { *(.debug_info) }
-	.debug_line 0 : { *(.debug_line) }
-	.debug_pubnames 0 : { *(.debug_pubnames) }
-	.debug_aranges 0 : { *(.debug_aranges) }
+    . = ALIGN(4);
+    _end = . ;
 }

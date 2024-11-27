@@ -49,6 +49,7 @@ static void show_regs(struct arm_regs_t * regs)
     for(i = 12; i >= 0; i--)
         kprintf("r%-2d: %08lx\r\n", i, regs->r[i]);
     kprintf("\r\n");
+    while(1);
 }
 
 void arm32_do_undefined_instruction(struct arm_regs_t * regs)

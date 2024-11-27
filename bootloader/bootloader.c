@@ -8,11 +8,16 @@
 
 #include <stdint.h>
 #include <kservice.h>
+#include "io.h"
+#include "arm32.h"
+#include "sunxi_image.h"
 
 #define IMAGE_FLASH_ADDR            (0x0000A000)
 #define IMAGE_RUN_ADDR              (0x80000000)
 
 extern unsigned char __image_start[];
+extern unsigned char __spl_start[];
+extern unsigned char _start[];
 
 struct app_head
 {
@@ -22,7 +27,29 @@ struct app_head
     uint32_t image_size;
 };
 
-extern void return_to_fel(void);
+struct fel_stash
+{
+	uint32_t sp;
+	uint32_t lr;
+	uint32_t cpsr;
+	uint32_t sctlr;
+	uint32_t vbar;
+	uint32_t cr;
+};
+
+struct fel_stash fel_stash __attribute__((section(".sram_share_range")));
+
+/* return_to_fel() - Return to BROM from SPL
+ *
+ * This returns back into the BROM after U-Boot SPL has performed its initial
+ * init. It uses the provided lr and sp to do so.
+ *
+ * @lr:		BROM link register value (return address)
+ * @sp:		BROM stack pointer
+ */
+void return_to_fel(uint32_t lr, uint32_t sp);
+
+extern void wait_uart_fifo_empty(void);
 extern void sys_mmu_init(void);
 extern void sys_spinor_init(void);
 extern void sys_spinor_exit(void);
@@ -34,16 +61,6 @@ typedef enum
     BOOT_DEVICE_SPI = 1,
     BOOT_DEVICE_MMC = 2,
 } boot_type;
-
-static int get_boot_device(void)
-{
-    uint32_t *t = (void *)__image_start;
-
-    if (t[0] == 0x1)
-        return BOOT_DEVICE_FEL;
-
-    return BOOT_DEVICE_SPI;
-}
 
 #define CACHE_LINE_SIZE     32
 static void mmu_clean_dcache(uint32_t buffer, uint32_t size)
@@ -64,8 +81,11 @@ static void loading_images (void *run_addr, boot_type t)
 {
     if (t == BOOT_DEVICE_FEL)
     {
+        __fel:
         kprintf("Boot to FEL mode\r\n");
-        return_to_fel();
+        kprintf("[%p]Returning to FEL sp=0x%08x, lr=0x%08x\r\n", &fel_stash, fel_stash.sp, fel_stash.lr);
+        wait_uart_fifo_empty();
+        return_to_fel(fel_stash.sp, fel_stash.lr);
     }
     else if(t == BOOT_DEVICE_SPI)
     {
@@ -96,13 +116,13 @@ static void loading_images (void *run_addr, boot_type t)
                     "    .long 0xaa55aa55\r\n"
                     "    .long 0\r\n"
                     "    .long image_size\r\n");
-			return_to_fel();
+            goto __fel;
 		}
     }
     else if(t == BOOT_DEVICE_MMC)
     {
         kprintf("MMC no supports\r\n");
-        return_to_fel();
+        goto __fel;
     }
 }
 
@@ -125,8 +145,25 @@ void bootloader(void)
     show_logo();
     kprintf("\r\nBootloader (%s %s)\r\n", __DATE__, __TIME__);
 
+    /* print file head and ddr size */
+    // struct boot_file_head *h = (struct boot_file_head *)0x81F80000;
+    // uint32_t dram_size = h->string_pool[12] & 0x00FFFFFF;
+
+    // kprintf("DDR RAM Size: %dMB\r\n", dram_size);
+
+    // for (uint32_t i = 0; i < sizeof(struct boot_file_head); i ++)
+    // {
+    //     uint8_t data = *(uint8_t *)(0x81F80000 + i);
+    //     if ((!(i % 16) && i != 0))
+    //     {
+    //         kprintf("\r\n");
+    //     }
+    //     kprintf("%02x ", data);
+    // }
+    // kprintf("\r\n");
+
     /* loading image to runing address */
-    loading_images(run_addr, get_boot_device());
+    loading_images(run_addr, BOOT_DEVICE_SPI);
 
     /* clean dcache */
     mmu_clean_dcache((uint32_t)run_addr, CACHE_LINE_SIZE);

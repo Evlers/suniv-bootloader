@@ -139,3 +139,14 @@ void sys_uart_puts(char *s)
         s++;
     }
 }
+
+void wait_uart_fifo_empty(void)
+{
+#ifndef USE_PA_UART1
+    uint32_t addr = 0x01c25000;
+#else
+    uint32_t addr = 0x01c25400;
+#endif
+
+    while((read32(addr + 0x7c) & (0x1 << 2)) == 0);
+}

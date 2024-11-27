@@ -18,24 +18,66 @@
 .equ MODEMASK,        0x1F
 .equ NOINT,           0xC0
 
-/*
- * Exception vector table
- */
-.section .text
-.code 32
+.macro save_regs
+	str lr, [sp, #-4]
+	mrs lr, spsr_all
+	str lr, [sp, #-8]
+	str r1, [sp, #-12]
+	str r0, [sp, #-16]
+	mov r0, sp
+	mrs lr, cpsr_all
+	and lr, lr, #~(0x1f)
+	orr lr, lr, #0x13
+	msr cpsr_c, lr
+	ldr r1, [r0, #-4]
+	str r1, [sp, #-4]!
+	ldr r1, [r0, #-8]
+	str r1, [sp, #-(4*16)]
+	ldr r1, [r0, #-12]
+	ldr r0, [r0, #-16]
+	stmdb sp, {r0-r14}^
+	sub sp, sp, #(4*16)
+	ldr r4, [sp]
+	and r0, r4, #0x1f
+	cmp r0, #0x10
+	beq 10f
+	cmp r0, #0x13
+	beq 11f
+	b .
+11:	add r1, sp, #(4*17)
+	str r1, [sp, #(4*14)]
+	str lr, [sp, #(4*15)]
+10:	add r1, sp, #(4*17)
+	str r1, [sp, #-4]!
+	mov r0, sp
+.endm
 
-    .global _start
+.macro restore_regs
+	mov r12, sp
+	ldr sp, [r12], #4
+	ldr r1, [r12], #4
+	msr spsr_cxsf, r1
+	and r0, r1, #0x1f
+	cmp r0, #0x10
+	beq 20f
+	cmp r0, #0x13
+	beq 21f
+	b .
+20:	ldr lr, [r12, #(4*15)]
+	ldmia r12, {r0-r14}^
+	movs pc, lr
+21:	ldm r12, {r0-r15}^
+	mov r0, r0
+.endm
+
+.arm
+.globl _start
+.text
+
 _start:
-    /* Boot head information for BROM */
-    .long 0xea000016
-    .byte 'e', 'G', 'O', 'N', '.', 'B', 'T', '0'
-    .long 0, __spl_size
-    .byte 'S', 'P', 'L', 2
-    .long 0, 0
-    .long 0, 0, 0, 0, 0, 0, 0, 0
-    .long 0, 0, 0, 0, 0, 0, 0, 0    /* 0x40 - boot params, 0x58 - fel boot type, 0x5c - dram size */
+    b reset
 
-.global _vector
+    .align 5
 _vector:
     b reset
     ldr pc, _undefined_instruction
@@ -66,26 +108,11 @@ _fiq:
  */
 .global reset
 reset:
-    /* Save boot params to 0x00000040 */
-    ldr r0, =0x00000040
-    str sp, [r0, #0]
-    str lr, [r0, #4]
-    mrs lr, cpsr
-    str lr, [r0, #8]
-    mrc p15, 0, lr, c1, c0, 0
-    str lr, [r0, #12]
-    mrc p15, 0, lr, c1, c0, 0
-    str lr, [r0, #16]
+    /* Save boot params to fel_stash */
+    b save_boot_params
 
-    /* Check boot type just for fel */
-    mov r0, #0x0
-    ldr r1, [r0, #8]
-    ldr r2, =0x4c45462e
-    cmp r1, r2
-    bne 1f
-    ldr r1, =0x1
-    str r1, [r0, #0x58]
-1:  nop
+.global save_boot_params_ret
+save_boot_params_ret:
 
     /* Initial system jtag, clock, ddr add uart */
     bl sys_jtag_init
@@ -99,9 +126,9 @@ reset:
     cmp r0, r1              // Compare the two addresses
     bne _boot               // If the two addresses are the same, they are running in the DDR and can be directly jumped
 
-    /* Copy spl to the ddr ram */
-    ldr r0, =0x81F80000
-    ldr r1, =_start
+    /* Copy spl(with boot file head) to the ddr ram */
+    ldr r0, =__spl_run_address
+    ldr r1, =__spl_start
     ldr r2, =__spl_size
     bl memcpy
 
@@ -109,64 +136,124 @@ reset:
     ldr r0, =_boot          // Get the _boot function address of the link
     ldr r1, =_start         // Get the start address of the link
     sub r0, r0, r1          // Calculate the offset value to jump
-    ldr r1, =0x81F80000
-    add r0, r0, r1          // Calculate the absolute address(ddr) of the _boot (r0 = 0x81F80000 + r0)
+    ldr r1, =__spl_run_address
+    add r0, r0, r1          // Calculate the absolute address(ddr) of the _boot (r0 = __spl_run_address + r0)
     mov pc, r0              // Jump to the _boot function in ddr ram
 
-    /* Enter bootloader */
 _boot:
     nop
+
+    /* Enter svc mode and mask interrupts */
+	mrs r0, cpsr
+	bic r0, r0, #0x1f
+	orr r0, r0, #0xd3
+	msr cpsr, r0
+
+    /* Set vector to the low address */
+	mrc p15, 0, r0, c1, c0, 0
+	bic r0, #(1<<13)
+	mcr p15, 0, r0, c1, c0, 0
+
+    /* Copy vector to the correct address */
+    adr r0, _vector
+    mrc p15, 0, r2, c1, c0, 0
+    ands r2, r2, #(1 << 13)
+    ldreq r1, =0x00000000
+    ldrne r1, =0xffff0000
+    ldmia r0!, {r2-r8, r10}
+    stmia r1!, {r2-r8, r10}
+    ldmia r0!, {r2-r8, r10}
+    stmia r1!, {r2-r8, r10}
+
+    /* turn off the watchdog */
+    ldr r0, =0x01C20CB8
+    mov     r1, #0x0
+    str     r1, [r0]
+
+    /* mask all IRQs source */
+    ldr r1, =0xffffffff
+    ldr r0, =0x01C20430
+    str r1, [r0], #0x04
+    str r1, [r0]
+
+    /* init stack */
+    bl stack_setup
+
+    /* clear bss */
+    mov     r0, #0
+    ldr     r1, =__bss_start
+    ldr     r2, =__bss_end
+
+bss_clear_loop:
+    cmp     r1, r2
+    strlo   r0, [r1], #4
+    blo     bss_clear_loop
+
+    /* Enter bootloader */
     bl bootloader
     b   .
 
-    .global return_to_fel
-return_to_fel:
-    mov r0, #0x4
-    mov r1, #'e'
-    strb r1, [r0, #0]
-    mov r1, #'G'
-    strb r1, [r0, #1]
-    mov r1, #'O'
-    strb r1, [r0, #2]
-    mov r1, #'N'
-    strb r1, [r0, #3]
-    mov r1, #'.'
-    strb r1, [r0, #4]
-    mov r1, #'F'
-    strb r1, [r0, #5]
-    mov r1, #'E'
-    strb r1, [r0, #6]
-    mov r1, #'L'
-    strb r1, [r0, #7]
-    ldr r0, =0x00000040
-    ldr sp, [r0, #0]
-    ldr lr, [r0, #4]
-    ldr r1, [r0, #16]
-    mcr p15, 0, r1, c1, c0, 0
-    ldr r1, [r0, #12]
-    mcr p15, 0, r1, c1, c0, 0
-    ldr r1, [r0, #8]
-    msr cpsr, r1
-    bx lr
+stack_setup:
+    /* Setup Stack for each mode */
+    mrs     r0, cpsr
+    bic     r0, r0, #MODEMASK
+
+    orr     r1, r0, #MODE_UND|NOINT
+    msr     cpsr_cxsf, r1
+    ldr     sp, =_stack_und_end
+
+    orr     r1, r0, #MODE_ABT|NOINT
+    msr     cpsr_cxsf, r1
+    ldr     sp, =_stack_abt_end
+
+    orr     r1, r0, #MODE_IRQ|NOINT
+    msr     cpsr_cxsf, r1
+    ldr     sp, =_stack_irq_end
+
+    orr     r1, r0, #MODE_FIQ|NOINT
+    msr     cpsr_cxsf, r1
+    ldr     sp, =_stack_fiq_end
+
+    orr     r1, r0, #MODE_SYS|NOINT
+    msr     cpsr_cxsf,r1
+    ldr     sp, =_stack_sys_end
+
+    orr     r1, r0, #MODE_SVC|NOINT
+    msr     cpsr_cxsf, r1
+    ldr     sp, =_stack_svc_end
+
+    bx      lr
 
 /*
  * Exception handlers
  */
     .align 5
 undefined_instruction:
-    b   .
+	sub lr, lr, #4
+	save_regs
+	bl arm32_do_undefined_instruction
+	restore_regs
 
     .align 5
 software_interrupt:
-    b   .
+    sub lr, lr, #4
+	save_regs
+    bl arm32_do_software_interrupt
+    restore_regs
 
     .align 5
 prefetch_abort:
-    b   .
+    sub lr, lr, #4
+	save_regs
+    bl arm32_do_prefetch_abort
+    restore_regs
 
     .align 5
 data_abort:
-    b   .
+    sub lr, lr, #8
+	save_regs
+    bl arm32_do_data_abort
+    restore_regs
 
     .align 5
 not_used:
@@ -174,11 +261,17 @@ not_used:
 
     .align 5
 irq:
-    b   .
+    sub lr, lr, #4
+	save_regs
+    bl arm32_do_irq
+    restore_regs
 
     .align 5
 fiq:
-    b   .
+    sub lr, lr, #4
+	save_regs
+    bl arm32_do_fiq
+    restore_regs
 
 /*
  * The location of section
@@ -186,16 +279,6 @@ fiq:
     .align 4
 _image_start:
     .long __image_start
-_image_end:
-    .long __image_end
-_data_start:
-    .long __data_start
-_data_end:
-    .long __data_end
-_bss_start:
-    .long __bss_start
-_bss_end:
-    .long __bss_end
 _stack_und_end:
     .long __stack_und_end
 _stack_abt_end:
@@ -204,5 +287,7 @@ _stack_irq_end:
     .long __stack_irq_end
 _stack_fiq_end:
     .long __stack_fiq_end
-_stack_srv_end:
-    .long __stack_srv_end
+_stack_sys_end:
+    .long __stack_sys_end
+_stack_svc_end:
+    .long __stack_svc_end
