@@ -2,9 +2,14 @@ OUTPUT_FORMAT("elf32-littlearm", "elf32-littlearm", "elf32-littlearm")
 OUTPUT_ARCH(arm)
 ENTRY(_start)
 
+/* Define the SRAM start address and size */
 SRAM_START_ADDRESS = 0x00000000;
-SRAM_SIZE = 39k;            /* F1C100s SRAM is 40KB, But the stack of FEL needs to be preserved */
+SRAM_SIZE = 36k;            /* F1C100s SRAM is 40KB, But the stack of FEL needs to be preserved */
+
+/* Define address the program runs in DRAM */
 RUN_ADDRESS = 0x81F80000;   /* offset to DRAM 31.5MB */
+
+/* Define the stack size */
 MIN_STACK_SIZE = 0x04; 	    /* 4B */
 STACK_SIZE = 0x1000; 	    /* 4KB */
 
@@ -17,23 +22,29 @@ MEMORY
 
 SECTIONS
 {
+    /* Code and read-only data sections */
+    . = ALIGN(4);
 	.text :
 	{
 		PROVIDE(__image_start = .);
 		PROVIDE(__spl_start = .);
-		KEEP(*(.boot0_head))            /* Boot0 header */
+		KEEP(*(.boot0_head))            /* Boot header information */
 		build/bootloader/spl/start.o    /* Startup code */
         *(.text .text.*)                /* remaining code */
         *(.rodata .rodata*)             /* read-only data (constants) */
 		*(.note.gnu.build-id)
 	} > sram
 
+    /* Data that needs to be initialized (the data section needs to be loaded) */
     . = ALIGN(16);
   	.data : 
     {
         *(.data) 
     } > sram
 
+    /* The preceding section are all required to be loaded,
+     * and the spl size and loading address are calculated here.
+     */
     PROVIDE(__spl_end = .);
     PROVIDE(__spl_size = __spl_end - __spl_start);
     PROVIDE(__spl_run_address = RUN_ADDRESS);
@@ -49,7 +60,9 @@ SECTIONS
         PROVIDE(__bss_end = .);
     } > sram
 
-    /* The range of shared memory used for flags */
+    /* The range of shared memory used for flags,
+     * For FEL stash and OTA information sharing.
+     */
     .share_range (NOLOAD):
     {
         . = ALIGN(4);
@@ -59,6 +72,7 @@ SECTIONS
         . = ALIGN(4);
     } > share
 
+    /* Stack section */
 	.stack :
     {
         . = ALIGN(8);

@@ -27,17 +27,21 @@ struct app_head
     uint32_t image_size;
 };
 
-struct fel_stash
+struct shared_data
 {
-	uint32_t sp;
-	uint32_t lr;
-	uint32_t cpsr;
-	uint32_t sctlr;
-	uint32_t vbar;
-	uint32_t cr;
+    struct
+    {
+        uint32_t sp;
+        uint32_t lr;
+        uint32_t cpsr;
+        uint32_t sctlr;
+        uint32_t vbar;
+        uint32_t cr;
+    } fel_stash;                /* save the context of the fel */
+    uint32_t return_to_fel;     /* write AA55AA55 bootloader will enters FEL mode */
 };
 
-struct fel_stash fel_stash __attribute__((section(".sram_share_range")));
+struct shared_data shared_data __attribute__((section(".sram_share_range")));
 
 /* return_to_fel() - Return to BROM from SPL
  *
@@ -79,13 +83,21 @@ static void mmu_clean_dcache(uint32_t buffer, uint32_t size)
 
 static void loading_images (void *run_addr, boot_type t)
 {
+    if (shared_data.return_to_fel == 0xAA55AA55)
+    {
+        // kprintf("[%p %08x] Request to return FEL.\r\n", &shared_data.return_to_fel, shared_data.return_to_fel);
+        goto __fel;
+    }
+
     if (t == BOOT_DEVICE_FEL)
     {
         __fel:
         kprintf("Boot to FEL mode\r\n");
-        kprintf("[%p]Returning to FEL sp=0x%08x, lr=0x%08x\r\n", &fel_stash, fel_stash.sp, fel_stash.lr);
+        // kprintf("[%p]Returning to FEL sp=0x%08x, lr=0x%08x\r\n ",
+        //         &shared_data.fel_stash, shared_data.fel_stash.sp, shared_data.fel_stash.lr);
         wait_uart_fifo_empty();
-        return_to_fel(fel_stash.sp, fel_stash.lr);
+        shared_data.return_to_fel = 0;
+        return_to_fel(shared_data.fel_stash.sp, shared_data.fel_stash.lr);
     }
     else if(t == BOOT_DEVICE_SPI)
     {

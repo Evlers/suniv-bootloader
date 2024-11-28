@@ -1,5 +1,5 @@
 ## Allwinner F1C100s Bootloader
-This is a minimalist bootloader for F1C100s/F1C200s. to boot a bare or rtos application(images)
+This is a minimalist bootloader for F1C100s/F1C200s. to boot a baremetal or rtos application(images)
 
 ## Build and Download
 ```shell
@@ -27,11 +27,82 @@ tools\sunxi\sunxi-fel.exe -p spiflash-write 0x0000A000 rtthread.bin
 ```
 
 The purpose of copying the bootloader self to the DDR RAM is to perform the image copy faster<br>
-Although the bootloader ends up running in DDR RAM, its text and data cannot exceed the SRAM size(40KB)<br>
-It is worth noting that the bootloader runtime used the 0x81F80000 address of DDR RAM<br>
+Although the bootloader ends up running in DDR RAM, its text and data section cannot exceed the SRAM size(40KB)<br>
+But since FEL mode may need to be returned, fel stack area is on top of the SRAM, so the FEL stack(4KB) area needs to be preserved<br>
+So we don't have 40KB of SRAM, only `36KB` for the bootloader<br>
 
-If F1C100s is used, the 0x81F80000 address only has 512KB of space behind it<br>
-Therefore, the text, data, and bss of the bootloader must not be larger than 512KB.
+It is worth noting that the bootloader runtime used the `0x81F80000` address of DDR RAM<br>
+If F1C100s is used, the `0x81F80000` address only has 512KB of space behind it<br>
+Therefore, the text, data, and bss section of the bootloader must not be larger than 512KB
+
+### Return to FEL Mode
+The bootloader supports returning to `FEL` mode when running<br>
+In the bootloader, you can call `return_to_fel` to return to `FEL` mode<br>
+The application can `restart` into `FEL` mode by writing specific data through the `.sram_share_range` section set in the linker file<br>
+Here is an example of reworking to FEL mode (based on RT-Threads):
+```c
+/* reboot function */
+struct shared_data
+{
+    struct
+    {
+        uint32_t sp;
+        uint32_t lr;
+        uint32_t cpsr;
+        uint32_t sctlr;
+        uint32_t vbar;
+        uint32_t cr;
+    } fel_stash;                /* save the context of the fel */
+    uint32_t return_to_fel;     /* write AA55AA55 bootloader will enters FEL mode */
+};
+
+struct shared_data shared_data __attribute__((section(".sram_share_range")));
+
+static int reboot(int argc, char **argv)
+{
+    if (argc >= 2)
+    {
+        if (!strcmp(argv[1], "fel") || !strcmp(argv[1], "FEL"))
+        {
+            shared_data.return_to_fel = 0xAA55AA55;
+            rt_kprintf("write flag(0x%08x) to address: %p\n",
+                        shared_data.return_to_fel, &shared_data.return_to_fel);
+        }
+    }
+    machine_reset();
+    return 0;
+}
+MSH_CMD_EXPORT(reboot, reboot the machine);
+```
+The `.sram_share_range` section is added to the `linker` file, **placed in the last 32 bytes of boot size**:
+```
+/* Memory Spaces Definitions */
+MEMORY
+{
+    dram  (rwx) : ORIGIN = DRAM_START_ADDRESS, LENGTH = DRAM_SIZE
+    share (rwx) : ORIGIN = SRAM_START_ADDRESS + 36k - 32, LENGTH = 32
+}
+
+SECTIONS
+{
+    ...
+    /* The range of shared memory used for flags,
+     * For FEL stash and OTA information sharing.
+     */
+    .share_range (NOLOAD):
+    {
+        . = ALIGN(4);
+        PROVIDE(__sram_share_range_start = .);
+        KEEP(*(.sram_share_range))
+        PROVIDE(__sram_share_range_end = .);
+        . = ALIGN(4);
+    } > share
+    ...
+}
+```
+Enter `reboot fel` in the `console of the RT-Thread` to enter FEL mode<br>
+With the `reset/exec` command of `xfel` tools, the whole process of `burning and runing` can be achieved `without pressing the button` of the board
+
 
 ### Startup Log
 ```
