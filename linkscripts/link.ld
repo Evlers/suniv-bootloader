@@ -10,13 +10,13 @@ SRAM_SIZE = 36k;            /* F1C100s SRAM is 40KB, But the stack of FEL needs 
 RUN_ADDRESS = 0x81F80000;   /* offset to DRAM 31.5MB */
 
 /* Define the stack size */
-MIN_STACK_SIZE = 0x04; 	    /* 4B */
-STACK_SIZE = 0x1000; 	    /* 4KB */
+MIN_STACK_SIZE = 0x04;      /* 4B */
+STACK_SIZE = 0x1000;        /* 4KB */
 
 /* Memory Spaces Definitions */
 MEMORY
 {
-  	sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE - 32
+    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE - 32
     share (rwx) : ORIGIN = SRAM_START_ADDRESS + SRAM_SIZE - 32, LENGTH = 32
 }
 
@@ -24,20 +24,20 @@ SECTIONS
 {
     /* Code and read-only data sections */
     . = ALIGN(4);
-	.text :
-	{
-		PROVIDE(__image_start = .);
-		PROVIDE(__spl_start = .);
-		KEEP(*(.boot0_head))            /* Boot header information */
-		build/bootloader/spl/start.o    /* Startup code */
+    .text :
+    {
+        PROVIDE(__image_start = .);
+        PROVIDE(__spl_start = .);
+        KEEP(*(.boot0_head))            /* Boot header information */
+        build/src/arch/start.o           /* Startup code */
         *(.text .text.*)                /* remaining code */
         *(.rodata .rodata*)             /* read-only data (constants) */
-		*(.note.gnu.build-id)
-	} > sram
+        *(.note.gnu.build-id)
+    } > sram
 
     /* Data that needs to be initialized (the data section needs to be loaded) */
     . = ALIGN(16);
-  	.data : 
+    .data : 
     {
         *(.data) 
     } > sram
@@ -49,7 +49,7 @@ SECTIONS
     PROVIDE(__spl_size = __spl_end - __spl_start);
     PROVIDE(__spl_run_address = RUN_ADDRESS);
 
-	/* .bss section which is used for uninitialized data */
+    /* .bss section which is used for uninitialized data */
     .bss (NOLOAD):
     {
         . = ALIGN(4);
@@ -73,7 +73,7 @@ SECTIONS
     } > share
 
     /* Stack section */
-	.stack :
+    .stack :
     {
         . = ALIGN(8);
         /* UND stack section */
@@ -94,7 +94,7 @@ SECTIONS
         __stack_fiq_end = .;
         /* SYS stack section */
         __stack_sys_start = .;
-        . += STACK_SIZE;
+        . += MIN_STACK_SIZE;
         __stack_sys_end = .;
         /* SVC stack section */
         __stack_svc_start = .;

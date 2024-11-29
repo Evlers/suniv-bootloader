@@ -6,10 +6,9 @@
  * 2024-11-15     Evlers       first implementation
  */
 
-#include "kservice.h"
+#ifndef _IMAGE_H_
+#define _IMAGE_H_
 
-void interrupt_handle_exception(void * regs)
-{
-	kprintf("Exception\r\n");
-	while(1);
-}
+int nor_flash_bin_image_loader (uint32_t loader_addr, uint32_t run_addr);
+
+#endif /* _IMAGE_H_ */

@@ -6,14 +6,13 @@ This is a minimalist bootloader for F1C100s/F1C200s. to boot a baremetal or rtos
 # Using scons build
 scons -j24
 
-# Using Cmake build
-# Look forward to it
-
 # Using sunxi-fel tool download bootloader
 tools\sunxi\sunxi-fel.exe -p spiflash-write 0x00000000 boot.bin
 
-# Using sunxi-fel tool download application(images)
-tools\sunxi\sunxi-fel.exe -p spiflash-write 0x0000A000 rtthread.bin
+# Or Using xfel tools download to ddr and running
+tools\sunxi\xfel.exe ddr
+tools\sunxi\xfel.exe write 0x81F80000 boot.bin
+tools\sunxi\xfel.exe exec 0x81F80000
 ```
 
 ### Starup Step
