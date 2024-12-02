@@ -1,13 +1,18 @@
 ## Allwinner F1C100s Bootloader
-This is a minimalist bootloader for F1C100s/F1C200s. to boot a baremetal or rtos application(images)
 
-## Build and Download
+[中文](README_CN.md) | English
+
+### Overview
+
+This is a minimalist bootloader for F1C100s/F1C200s, to boot a baremetal or rtos application(images)
+
+### Build and Download
 ```shell
 # Using scons build
 scons -j24
 
 # Using sunxi-fel tool download bootloader
-tools\sunxi\sunxi-fel.exe -p spiflash-write 0x00000000 boot.bin
+tools\sunxi\xfel.exe spinor write 0x00000000 boot.bin
 
 # Or Using xfel tools download to ddr and running
 tools\sunxi\xfel.exe ddr
@@ -15,11 +20,11 @@ tools\sunxi\xfel.exe write 0x81F80000 boot.bin
 tools\sunxi\xfel.exe exec 0x81F80000
 ```
 
-### Starup Step
+### Startup Step
 ```
 -> ROM Code loading bootloader to SRAM 0x00000000 address
     -> Bootloader loading self to DDR RAM 0x81F80000 address
-        -> Jump to bootloader function in the DDR RAM
+        -> Jump to DDR RAM to continue executing the bootloader
             -> Read file header information in the images
                 -> Load the image to DDR RAM 0x80000000 address
                     -> Jump to image in the DRR RAM
@@ -34,13 +39,32 @@ It is worth noting that the bootloader runtime used the `0x81F80000` address of 
 If F1C100s is used, the `0x81F80000` address only has 512KB of space behind it<br>
 Therefore, the text, data, and bss section of the bootloader must not be larger than 512KB
 
+### Application (Image) File Header
+```
+_start:
+    b system_vectors            ; Jump to the system vectors table
+    .long 0xaa55aa55            ; Special flag 0xaa55aa55
+    .long 0                     ; Reserved 4 bytes
+    .long image_size            ; Size of the image
+
+    .global system_vectors      ; Declare system_vectors as a global symbol
+
+system_vectors:
+    b reset                     ; Jump to the reset handler
+```
+**In the definition of this image file header, `_start` is the entry point of the program and also the starting address of the file. The file header contains the following components:**
+- Program Entry Point (_start): The instruction b system_vectors jumps to the system_vectors label, starting the program.
+- 0xaa55aa55 Flag: After the entry point, there is a 4-byte flag value 0xaa55aa55. This special flag is used to mark the start of the image and helps the Bootloader verify the image’s validity.
+- Reserved Space: Following the flag is 4 bytes of reserved space (set to 0). This space can be used for future expansion or other purposes.
+- Image Size (image_size): The next field is the size of the image, represented by image_size. This value is typically read by the Bootloader to determine the image size, ensuring that the Bootloader can load the entire image correctly.
+- Program Vectors (system_vectors): This is a global symbol pointing to the program’s reset vector. The instruction b reset jumps to the reset handler, usually for system initialization.
+
 ### Return to FEL Mode
 The bootloader supports returning to `FEL` mode when running<br>
 In the bootloader, you can call `return_to_fel` to return to `FEL` mode<br>
-The application can `restart` into `FEL` mode by writing specific data through the `.sram_share_range` section set in the linker file<br>
+The application can `restart` into `FEL` mode by writing specific data through the `.sram_share_range` section set in the link file<br>
 Here is an example of reworking to FEL mode (based on RT-Threads):
 ```c
-/* reboot function */
 struct shared_data
 {
     struct
@@ -55,6 +79,7 @@ struct shared_data
     uint32_t return_to_fel;     /* write AA55AA55 bootloader will enters FEL mode */
 };
 
+/* Shared data located in the SRAM region, which is not cleared during a reset */
 struct shared_data shared_data __attribute__((section(".sram_share_range")));
 
 static int reboot(int argc, char **argv)
@@ -63,17 +88,20 @@ static int reboot(int argc, char **argv)
     {
         if (!strcmp(argv[1], "fel") || !strcmp(argv[1], "FEL"))
         {
+            /* Writes a special flag to shared memory that will not be cleared during a reset */
             shared_data.return_to_fel = 0xAA55AA55;
             rt_kprintf("write flag(0x%08x) to address: %p\n",
                         shared_data.return_to_fel, &shared_data.return_to_fel);
         }
     }
+
+    /* watchdog reset */
     machine_reset();
     return 0;
 }
 MSH_CMD_EXPORT(reboot, reboot the machine);
 ```
-The `.sram_share_range` section is added to the `linker` file, **placed in the last 32 bytes of boot size**:
+The `.sram_share_range` section is added to the `link` file in the application(image), **placed in the last 32 bytes of boot size**:
 ```
 /* Memory Spaces Definitions */
 MEMORY
