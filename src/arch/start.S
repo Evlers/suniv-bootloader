@@ -118,13 +118,12 @@ save_boot_params_ret:
     bl sys_jtag_init
     bl sys_clock_init
     bl sys_dram_init
-    bl sys_uart_init
 
     /* Boot speed up, leave slower sram */
     adr r0, _start          // Get the start address of the current code
     ldr r1, =_start         // Get the start address of the link
     cmp r0, r1              // Compare the two addresses
-    bne _boot               // If the two addresses are the same, they are running in the DDR and can be directly jumped
+    bne _startup            // If the two addresses are the same, they are running in the DDR and can be directly jumped
 
     /* Copy spl(with boot file head) to the ddr ram */
     ldr r0, =__spl_run_address
@@ -133,14 +132,14 @@ save_boot_params_ret:
     bl memcpy
 
     /* Jump to the ddr address */
-    ldr r0, =_boot          // Get the _boot function address of the link
+    ldr r0, =_startup       // Get the _startup function address of the link
     ldr r1, =_start         // Get the start address of the link
     sub r0, r0, r1          // Calculate the offset value to jump
     ldr r1, =__spl_run_address
-    add r0, r0, r1          // Calculate the absolute address(ddr) of the _boot (r0 = __spl_run_address + r0)
-    mov pc, r0              // Jump to the _boot function in ddr ram
+    add r0, r0, r1          // Calculate the absolute address(ddr) of the _startup (r0 = __spl_run_address + r0)
+    mov pc, r0              // Jump to the _startup function in ddr ram
 
-_boot:
+_startup:
     nop
 
     /* Enter svc mode and mask interrupts */
@@ -189,8 +188,7 @@ bss_clear_loop:
     strlo   r0, [r1], #4
     blo     bss_clear_loop
 
-    /* Enter bootloader */
-    bl bootloader
+    bl main
     b   .
 
 stack_setup:

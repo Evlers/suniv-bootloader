@@ -39,7 +39,7 @@ static void jump_to_image(uint32_t run_addr)
     jump();
 }
 
-void bootloader(void)
+int main(void)
 {
     board_init();
     show_banner();

@@ -28,10 +28,10 @@ SECTIONS
     {
         PROVIDE(__image_start = .);
         PROVIDE(__spl_start = .);
-        KEEP(*(.boot0_head))            /* Boot header information */
-        build/src/arch/start.o           /* Startup code */
-        *(.text .text.*)                /* remaining code */
-        *(.rodata .rodata*)             /* read-only data (constants) */
+        KEEP(*(.boot0_head))                /* Boot header information */
+        build/bootloader/src/arch/start.o   /* Startup code */
+        *(.text .text.*)                    /* remaining code */
+        *(.rodata .rodata*)                 /* read-only data (constants) */
         *(.note.gnu.build-id)
     } > sram
 

@@ -9,11 +9,11 @@
 #include <stdint.h>
 #include "board.h"
 
-extern void wait_uart_fifo_empty(void);
+extern void sys_uart_init(void);
 
 void board_init (void)
 {
-
+    sys_uart_init();
 }
 
 void mmu_clean_dcache(uint32_t buffer, uint32_t size)
