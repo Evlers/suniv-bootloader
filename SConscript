@@ -60,14 +60,14 @@ path += Glob(cwd + '/include/service')
 CPPDEFINES = ['__ARM32_ARCH__=5']
 
 
-env.Program('spl.elf', src, CPPPATH=path, CPPDEFINES = CPPDEFINES)
+env.Program('boot.elf', src, CPPPATH=path, CPPDEFINES = CPPDEFINES)
 
-env.AddPostAction('spl.elf', 'arm-none-eabi-objdump -D -S $TARGET > boot.asm\n')
-env.AddPostAction('spl.elf', 'arm-none-eabi-objcopy -O binary $TARGET boot.bin\n')
-env.AddPostAction('spl.elf', 'arm-none-eabi-size $TARGET\n')
-env.AddPostAction('spl.elf', 'tools\\sunxi\\mksunxi.exe boot.bin')
+env.AddPostAction('boot.elf', 'arm-none-eabi-objdump -D -S $TARGET > boot.asm\n')
+env.AddPostAction('boot.elf', 'arm-none-eabi-objcopy -O binary $TARGET boot.bin\n')
+env.AddPostAction('boot.elf', 'arm-none-eabi-size $TARGET\n')
+env.AddPostAction('boot.elf', 'tools\\sunxi\\mksunxi.exe boot.bin')
 
-env.Clean('spl.elf', '../boot.bin')
-env.Clean('spl.elf', '../boot.asm')
-env.Clean('spl.elf', '../boot.map')
-env.Clean('spl.elf', '../.sconsign.dblite')
+env.Clean('boot.elf', '../boot.bin')
+env.Clean('boot.elf', '../boot.asm')
+env.Clean('boot.elf', '../boot.map')
+env.Clean('boot.elf', '../.sconsign.dblite')
