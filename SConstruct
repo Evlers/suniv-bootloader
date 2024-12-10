@@ -1,1 +1,1 @@
-SConscript('SConscript', variant_dir='build/bootloader', duplicate=False)
+SConscript('SConscript', variant_dir='build', duplicate=False)

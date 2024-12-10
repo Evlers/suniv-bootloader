@@ -29,17 +29,17 @@ SECTIONS
         PROVIDE(__image_start = .);
         PROVIDE(__spl_start = .);
         KEEP(*(.boot0_head))                /* Boot header information */
-        build/bootloader/src/arch/start.o   /* Startup code */
+        *spl_start.o (.text .text.*)        /* Startup code */
         *(.text .text.*)                    /* remaining code */
-        *(.rodata .rodata*)                 /* read-only data (constants) */
         *(.note.gnu.build-id)
     } > sram
 
     /* Data that needs to be initialized (the data section needs to be loaded) */
     . = ALIGN(16);
-    .data : 
+    .data :
     {
-        *(.data) 
+        *(.rodata .rodata.*)                /* read-only data (constants) */
+        *(.data .data.*)                    /* read-write data (variable that needs to be initialized) */
     } > sram
 
     /* The preceding section are all required to be loaded,
