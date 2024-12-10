@@ -64,7 +64,7 @@ env.Program('boot.elf', src, CPPPATH=path, CPPDEFINES = CPPDEFINES)
 
 env.AddPostAction('boot.elf', 'arm-none-eabi-objdump -D -S $TARGET > boot.asm\n')
 env.AddPostAction('boot.elf', 'arm-none-eabi-objcopy -O binary $TARGET boot.bin\n')
-env.AddPostAction('boot.elf', 'arm-none-eabi-size $TARGET\n')
+env.AddPostAction('boot.elf', 'arm-none-eabi-size --format=gnu $TARGET\n')
 env.AddPostAction('boot.elf', 'tools\\sunxi\\mksunxi.exe boot.bin')
 
 env.Clean('boot.elf', '../boot.bin')
