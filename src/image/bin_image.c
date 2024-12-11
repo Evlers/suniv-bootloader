@@ -9,11 +9,8 @@
 #include <stdint.h>
 #include <kservice.h>
 #include "image.h"
-
-extern void sys_mmu_init(void);
-extern void sys_spinor_init(void);
-extern void sys_spinor_exit(void);
-extern void sys_spinor_read(int addr, void * buf, int count);
+#include "sys-mmu.h"
+#include "sys-spinor.h"
 
 struct image_file_head
 {

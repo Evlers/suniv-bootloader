@@ -8,8 +8,7 @@
 
 #include <stdint.h>
 #include "board.h"
-
-extern void sys_uart_init(void);
+#include "sys-uart.h"
 
 void board_init (void)
 {

@@ -14,6 +14,7 @@
 
 #include "compiler.h"
 #include "kstdio.h"
+#include "sys-uart.h"
 
 /* configuration */
 #define KPRINTF_USE_UART
@@ -28,7 +29,6 @@
 u_weak void _kputs(const char *str, long len)
 {
 #ifdef KPRINTF_USE_UART
-    extern void sys_uart_puts(char *s);
     sys_uart_puts((char *)str);
 #endif
 }

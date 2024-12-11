@@ -10,6 +10,7 @@
 #include <kservice.h>
 #include <compiler.h>
 #include "board.h"
+#include "sys-uart.h"
 #include "sys-cache.h"
 #include "sunxi_image.h"
 #include "shared_data.h"
@@ -19,7 +20,6 @@
 #define IMAGE_FLASH_ADDR            (0x0000A000)
 #define IMAGE_RUN_ADDR              (0x80000000)
 
-extern void wait_uart_tx_done(void);
 
 void show_banner (void)
 {
@@ -50,7 +50,7 @@ int main(void)
     {
         __fel:
         kprintf("Return to FEL mode\r\n");
-        wait_uart_tx_done();
+        sys_uart_wait_tx_done();
         shared_data.return_to_fel = 0;
         return_to_fel(shared_data.fel_stash.sp, shared_data.fel_stash.lr);
     }

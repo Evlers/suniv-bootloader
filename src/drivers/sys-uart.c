@@ -140,7 +140,7 @@ void sys_uart_puts(char *s)
     }
 }
 
-void wait_uart_tx_done(void)
+void sys_uart_wait_tx_done(void)
 {
 #ifndef USE_PA_UART1
     uint32_t addr = 0x01c25000;
