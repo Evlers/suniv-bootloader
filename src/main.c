@@ -10,6 +10,7 @@
 #include <kservice.h>
 #include <compiler.h>
 #include "board.h"
+#include "sys-cache.h"
 #include "sunxi_image.h"
 #include "shared_data.h"
 #include "fel_utils.h"
@@ -61,7 +62,7 @@ int main(void)
     }
 
     /* clean dcache */
-    mmu_clean_dcache(IMAGE_RUN_ADDR, CACHE_LINE_SIZE);
+    sys_cpu_dcache_clean((void *)IMAGE_RUN_ADDR, sys_cpu_dcache_line_size());
 
     /* jump to image */
     kprintf("Starting Images..\r\n");

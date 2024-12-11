@@ -56,6 +56,7 @@ path += Glob(cwd + '/include/image')
 path += Glob(cwd + '/include/arch')
 path += Glob(cwd + '/include/sunxi')
 path += Glob(cwd + '/include/f1c100s')
+path += Glob(cwd + '/include/drivers')
 path += Glob(cwd + '/include/service')
 CPPDEFINES = ['__ARM32_ARCH__=5']
 
