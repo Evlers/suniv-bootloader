@@ -95,11 +95,11 @@ static int reboot(int argc, char **argv)
         }
     }
 
-    /* watchdog reset */
+    /* restart system */
     machine_reset();
     return 0;
 }
-MSH_CMD_EXPORT(reboot, reboot the machine);
+MSH_CMD_EXPORT(reboot, reboot the system);
 ```
 The `.sram_share_range` section is added to the `link` file in the application(image), **placed in the last 32 bytes of boot size**:
 ```
@@ -139,11 +139,12 @@ ______  _____  _____  _____
 | ___ \| | | || | | |  | |
 | |_/ /\ \_/ /\ \_/ /  | |
 \____/  \___/  \___/   \_/
-
-Bootloader (Nov 24 2024 21:53:44)
-Boot to SPI mode
-Image size: 954388
-Copy flash 0x0000a000 to ddr ram 0x0x80000000 ... OK
+---------------------------------
+Allwinner F1C100s Bootloader
+Dec 13 2024 10:59:59  GCC 10.3
+---------------------------------
+Image size: 1295276
+Copy nor flash 0x0000a000 to ddr ram 0x0x80000000 ... OK
 Starting Images..
 
  \ | /

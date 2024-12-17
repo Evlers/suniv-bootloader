@@ -30,7 +30,20 @@ void show_banner (void)
     kprintf("| ___ \\| | | || | | |  | |  \r\n");
     kprintf("| |_/ /\\ \\_/ /\\ \\_/ /  | |  \r\n");
     kprintf("\\____/  \\___/  \\___/   \\_/  \r\n");
-    kprintf("\r\nBootloader (%s %s)\r\n", __DATE__, __TIME__);
+    kprintf("---------------------------------\r\n");
+    kprintf("Allwinner F1C100s Bootloader\r\n");
+    kprintf("%s %s  ", __DATE__, __TIME__);
+#if defined(__ARMCC_VERSION)
+    kprintf("ARM CLANG %u", __ARMCC_VERSION);
+#elif defined(__ICCARM__)
+    kprintf("IAR %u", __VER__);
+#elif defined(__GNUC__)
+    kprintf("GCC %u.%u", __GNUC__, __GNUC_MINOR__);
+#else
+    kprintf("UNKNOWN CC");
+#endif
+    kprintf("\r\n");
+    kprintf("---------------------------------\r\n");
 }
 
 static void jump_to_image(uint32_t run_addr)
