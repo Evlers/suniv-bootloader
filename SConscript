@@ -13,7 +13,7 @@ DEVICE    = ' -mcpu=arm926ej-s -ffunction-sections -fdata-sections'
 ASFLAGS   = DEVICE + ' -c -x assembler-with-cpp'
 CCFLAGS   = DEVICE + ' -Wall'
 CXXFLAGS  = CCFLAGS
-LINKFLAGS = DEVICE + ' -nostartfiles -Wl,--gc-sections,-Map=boot.map,-cref -T ' + cwd + './linkscripts/link.ld'
+LINKFLAGS = DEVICE + ' -nostartfiles -Wl,--gc-sections,-Map=boot.map,-cref -T ' + cwd + '/linkscripts/link.ld'
 
 if BUILD == 'debug':
     CCFLAGS += ' -O0 -gdwarf-2'
@@ -66,8 +66,12 @@ env.Program('boot.elf', src, CPPPATH=path, CPPDEFINES = CPPDEFINES)
 env.AddPostAction('boot.elf', 'arm-none-eabi-objdump -D -S $TARGET > boot.asm\n')
 env.AddPostAction('boot.elf', 'arm-none-eabi-objcopy -O binary $TARGET boot.bin\n')
 env.AddPostAction('boot.elf', 'arm-none-eabi-size --format=gnu $TARGET\n')
-env.AddPostAction('boot.elf', 'tools\\sunxi\\mksunxi.exe boot.bin')
+if os.name == 'posix':
+    env.AddPostAction('boot.elf', 'tools/sunxi/mksunxi boot.bin')
+elif os.name == 'nt':
+    env.AddPostAction('boot.elf', 'tools\\sunxi\\mksunxi.exe boot.bin')
 
+env.Clean('boot.elf', '../build')
 env.Clean('boot.elf', '../boot.bin')
 env.Clean('boot.elf', '../boot.asm')
 env.Clean('boot.elf', '../boot.map')
