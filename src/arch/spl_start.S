@@ -79,7 +79,7 @@ _start:
 
     .align 5
 _vector:
-    b reset
+    ldr pc, _reset
     ldr pc, _undefined_instruction
     ldr pc, _software_interrupt
     ldr pc, _prefetch_abort
@@ -88,6 +88,8 @@ _vector:
     ldr pc, _irq
     ldr pc, _fiq
 
+_reset:
+    .word reset
 _undefined_instruction:
     .word undefined_instruction
 _software_interrupt:
@@ -198,27 +200,27 @@ stack_setup:
 
     orr     r1, r0, #MODE_UND|NOINT
     msr     cpsr_cxsf, r1
-    ldr     sp, =_stack_und_end
+    ldr     sp, =__stack_und_end
 
     orr     r1, r0, #MODE_ABT|NOINT
     msr     cpsr_cxsf, r1
-    ldr     sp, =_stack_abt_end
+    ldr     sp, =__stack_abt_end
 
     orr     r1, r0, #MODE_IRQ|NOINT
     msr     cpsr_cxsf, r1
-    ldr     sp, =_stack_irq_end
+    ldr     sp, =__stack_irq_end
 
     orr     r1, r0, #MODE_FIQ|NOINT
     msr     cpsr_cxsf, r1
-    ldr     sp, =_stack_fiq_end
+    ldr     sp, =__stack_fiq_end
 
     orr     r1, r0, #MODE_SYS|NOINT
     msr     cpsr_cxsf,r1
-    ldr     sp, =_stack_sys_end
+    ldr     sp, =__stack_sys_end
 
     orr     r1, r0, #MODE_SVC|NOINT
     msr     cpsr_cxsf, r1
-    ldr     sp, =_stack_svc_end
+    ldr     sp, =__stack_svc_end
 
     bx      lr
 
@@ -270,22 +272,3 @@ fiq:
 	save_regs
     bl arm32_do_fiq
     restore_regs
-
-/*
- * The location of section
- */
-    .align 4
-_image_start:
-    .long __image_start
-_stack_und_end:
-    .long __stack_und_end
-_stack_abt_end:
-    .long __stack_abt_end
-_stack_irq_end:
-    .long __stack_irq_end
-_stack_fiq_end:
-    .long __stack_fiq_end
-_stack_sys_end:
-    .long __stack_sys_end
-_stack_svc_end:
-    .long __stack_svc_end

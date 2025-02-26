@@ -10,7 +10,7 @@ SRAM_SIZE = 36k;            /* F1C100s SRAM is 40KB, But the stack of FEL needs 
 RUN_ADDRESS = 0x81F80000;   /* offset to DRAM 31.5MB */
 
 /* Define the stack size */
-MIN_STACK_SIZE = 0x04;      /* 4B */
+MIN_STACK_SIZE = 0x100;     /* 256B */
 STACK_SIZE = 0x1000;        /* 4KB */
 
 /* Memory Spaces Definitions */
@@ -75,7 +75,7 @@ SECTIONS
     /* Stack section */
     .stack :
     {
-        . = ALIGN(8);
+        . = ALIGN(16);
         /* UND stack section */
         __stack_und_start = .;
         . += MIN_STACK_SIZE;
