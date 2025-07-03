@@ -13,7 +13,7 @@ DEVICE    = ' -mcpu=arm926ej-s -ffunction-sections -fdata-sections'
 ASFLAGS   = DEVICE + ' -c -x assembler-with-cpp'
 CCFLAGS   = DEVICE + ' -Wall'
 CXXFLAGS  = CCFLAGS
-LINKFLAGS = DEVICE + ' -nostartfiles -Wl,--gc-sections,-Map=boot.map,-cref -T ' + cwd + '/linkscripts/link.ld'
+LINKFLAGS = DEVICE + ' -nostartfiles -Wl,--gc-sections,--print-memory-usage,-Map=boot.map,-cref -T ' + cwd + '/linkscripts/link.ld'
 
 if BUILD == 'debug':
     CCFLAGS += ' -O0 -gdwarf-2'
