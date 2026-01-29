@@ -23,27 +23,37 @@
 
 void show_banner (void)
 {
-    /* https://patorjk.com/software/taag */
-    kprintf("\r\n______  _____  _____  _____\r\n");
-    kprintf("| ___ \\/  _  \\/  _  \\|_   _|\r\n");
-    kprintf("| |_/ /| | | || | | |  | |  \r\n");
-    kprintf("| ___ \\| | | || | | |  | |  \r\n");
-    kprintf("| |_/ /\\ \\_/ /\\ \\_/ /  | |  \r\n");
-    kprintf("\\____/  \\___/  \\___/   \\_/  \r\n");
-    kprintf("---------------------------------\r\n");
-    kprintf("Allwinner F1C100s Bootloader\r\n");
-    kprintf("%s %s  ", __DATE__, __TIME__);
+    /* \x1b[2J\x1b[;H - ANSI ESC sequence for clear screen */
+    kprintf("\x1b[2J\x1b[;H");
+
+    /* https://patorjk.com/software/taag DOS Rebel   coder mini Ansi Shadow*/
+    // kprintf("\r\n______  _____  _____  _____\r\n");
+    // kprintf("| ___ \\/  _  \\/  _  \\|_   _|\r\n");
+    // kprintf("| |_/ /| | | || | | |  | |  \r\n");
+    // kprintf("| ___ \\| | | || | | |  | |  \r\n");
+    // kprintf("| |_/ /\\ \\_/ /\\ \\_/ /  | |  \r\n");
+    // kprintf("\\____/  \\___/  \\___/   \\_/  \r\n");
+    kprintf(" █████╗ ██╗     ██╗     ██╗    ██╗██╗███╗   ██╗███╗   ██╗███████╗██████╗ \r\n");
+    kprintf("██╔══██╗██║     ██║     ██║    ██║██║████╗  ██║████╗  ██║██╔════╝██╔══██╗ \r\n");
+    kprintf("███████║██║     ██║     ██║ █╗ ██║██║██╔██╗ ██║██╔██╗ ██║█████╗  ██████╔╝ \r\n");
+    kprintf("██╔══██║██║     ██║     ██║███╗██║██║██║╚██╗██║██║╚██╗██║██╔══╝  ██╔══██╗ \r\n");
+    kprintf("██║  ██║███████╗███████╗╚███╔███╔╝██║██║ ╚████║██║ ╚████║███████╗██║  ██║ \r\n");
+    kprintf("╚═╝  ╚═╝╚══════╝╚══════╝ ╚══╝╚══╝ ╚═╝╚═╝  ╚═══╝╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝ \r\n");
+                                                                         
+    kprintf("--------------------------------------\r\n");
+    kprintf("  Allwinner F1C100s Bootloader\r\n");
+    kprintf("  %s %s  ", __DATE__, __TIME__);
 #if defined(__ARMCC_VERSION)
-    kprintf("ARM CLANG %u", __ARMCC_VERSION);
+    kprintf("  ARM CLANG %u", __ARMCC_VERSION);
 #elif defined(__ICCARM__)
-    kprintf("IAR %u", __VER__);
+    kprintf("  IAR %u", __VER__);
 #elif defined(__GNUC__)
-    kprintf("GCC %u.%u", __GNUC__, __GNUC_MINOR__);
+    kprintf("  GCC %u.%u.%u", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
 #else
     kprintf("UNKNOWN CC");
 #endif
     kprintf("\r\n");
-    kprintf("---------------------------------\r\n");
+    kprintf("--------------------------------------\r\n");
 }
 
 static void jump_to_image(uint32_t run_addr)
