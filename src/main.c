@@ -17,9 +17,12 @@
 #include "fel_utils.h"
 #include "image.h"
 
+#ifndef IMAGE_FLASH_ADDR
 #define IMAGE_FLASH_ADDR            (0x0000A000)
+#endif
+#ifndef IMAGE_RUN_ADDR
 #define IMAGE_RUN_ADDR              (0x80000000)
-
+#endif
 
 void show_banner (void)
 {
@@ -39,9 +42,9 @@ void show_banner (void)
     kprintf("██╔══██║██║     ██║     ██║███╗██║██║██║╚██╗██║██║╚██╗██║██╔══╝  ██╔══██╗ \r\n");
     kprintf("██║  ██║███████╗███████╗╚███╔███╔╝██║██║ ╚████║██║ ╚████║███████╗██║  ██║ \r\n");
     kprintf("╚═╝  ╚═╝╚══════╝╚══════╝ ╚══╝╚══╝ ╚═╝╚═╝  ╚═══╝╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝ \r\n");
-                                                                         
-    kprintf("--------------------------------------\r\n");
-    kprintf("  Allwinner F1C100s Bootloader\r\n");
+
+    kprintf("-----------------------------------------\r\n");
+    kprintf("  Allwinner F Series (SUNIV) Bootloader\r\n");
     kprintf("  %s %s  ", __DATE__, __TIME__);
 #if defined(__ARMCC_VERSION)
     kprintf("  ARM CLANG %u", __ARMCC_VERSION);
@@ -53,7 +56,7 @@ void show_banner (void)
     kprintf("UNKNOWN CC");
 #endif
     kprintf("\r\n");
-    kprintf("--------------------------------------\r\n");
+    kprintf("-----------------------------------------\r\n");
 }
 
 static void jump_to_image(uint32_t run_addr)

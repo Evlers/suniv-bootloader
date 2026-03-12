@@ -1,4 +1,13 @@
 import os
+from SCons.Script import Import
+
+try:
+    Import('BOOT_CPPDEFINES')
+except:
+    BOOT_CPPDEFINES = 'USE_UART0'
+
+def _split_items(raw):
+    return [item for item in raw.replace(',', ' ').split() if item]
 
 BUILD = 'release'
 # BUILD = 'debug'
@@ -49,6 +58,8 @@ src += Glob('./src/sunxi/*.S')
 src += Glob('./src/arch/*.c')
 src += Glob('./src/arch/*.S')
 src += Glob('./src/drivers/*.c')
+src += Glob('./src/drivers/sfud/src/*.c')
+src += Glob('./src/drivers/sfud/port/*.c')
 src += Glob('./src/service/*.c')
 path  = Glob(cwd + '/include')
 path += Glob(cwd + '/include/board')
@@ -57,8 +68,10 @@ path += Glob(cwd + '/include/arch')
 path += Glob(cwd + '/include/sunxi')
 path += Glob(cwd + '/include/f1c100s')
 path += Glob(cwd + '/include/drivers')
+path += Glob(cwd + '/src/drivers/sfud/inc')
 path += Glob(cwd + '/include/service')
-CPPDEFINES = ['__ARM32_ARCH__=5']
+extra_boot_defines = _split_items(BOOT_CPPDEFINES)
+CPPDEFINES = ['__ARM32_ARCH__=5'] + extra_boot_defines
 
 
 env.Program('boot.elf', src, CPPPATH=path, CPPDEFINES = CPPDEFINES)

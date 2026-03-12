@@ -46,7 +46,7 @@ enum {
     SPI_RXD = 0x300,
 };
 
-void sys_spinor_init(void)
+void sys_spi_init(void)
 {
     uint32_t addr;
     uint32_t val;
@@ -106,7 +106,7 @@ void sys_spinor_init(void)
     write32(addr + SPI_FCR, val);
 }
 
-void sys_spinor_exit(void)
+void sys_spi_deinit(void)
 {
     uint32_t addr = 0x01c05000;
     uint32_t val;
@@ -117,7 +117,7 @@ void sys_spinor_exit(void)
     write32(addr + SPI_GCR, val);
 }
 
-static void sys_spi_select(void)
+void sys_spi_select(void)
 {
     uint32_t addr = 0x01c05000;
     uint32_t val;
@@ -128,7 +128,7 @@ static void sys_spi_select(void)
     write32(addr + SPI_TCR, val);
 }
 
-static void sys_spi_deselect(void)
+void sys_spi_deselect(void)
 {
     uint32_t addr = 0x01c05000;
     uint32_t val;
@@ -190,24 +190,11 @@ static int sys_spi_transfer(void * txbuf, void * rxbuf, int len)
     return len;
 }
 
-static int sys_spi_write_then_read(void * txbuf, int txlen, void * rxbuf, int rxlen)
+int sys_spi_write_then_read(void * txbuf, int txlen, void * rxbuf, int rxlen)
 {
     if(sys_spi_transfer(txbuf, NULL, txlen) != txlen)
         return -1;
     if(sys_spi_transfer(NULL, rxbuf, rxlen) != rxlen)
         return -1;
     return 0;
-}
-
-void sys_spinor_read(int addr, void * buf, int count)
-{
-    uint8_t tx[4];
-
-    tx[0] = 0x03;
-    tx[1] = (uint8_t)(addr >> 16);
-    tx[2] = (uint8_t)(addr >> 8);
-    tx[3] = (uint8_t)(addr >> 0);
-    sys_spi_select();
-    sys_spi_write_then_read(tx, 4, buf, count);
-    sys_spi_deselect();
 }
