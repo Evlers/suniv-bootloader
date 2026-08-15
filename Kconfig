@@ -44,3 +44,184 @@ config BOOT_CONSOLE_UART2
 endchoice
 
 endmenu
+
+menuconfig BOOT_USING_LOGO
+    bool "Show BMP logo while loading application"
+    default n
+
+if BOOT_USING_LOGO
+
+menu "Boot Logo Display"
+
+choice BOOT_LCD_PANEL_DRIVER
+    prompt "LCD panel initialization driver"
+    default BOOT_LCD_PANEL_GENERIC_RGB
+
+config BOOT_LCD_PANEL_ST7701S
+    bool "Sitronix ST7701S (three-wire serial initialization)"
+    help
+      Initialize an ST7701S panel through the board profile's CS, SCK,
+      and SDA pins before enabling the backlight.
+
+config BOOT_LCD_PANEL_GENERIC_RGB
+    bool "Generic RGB panel (no serial initialization)"
+    help
+      Configure only the F1C100s/F1C200s display controller, RGB pins,
+      framebuffer, and backlight. Select this for panels that need no
+      command sequence from the Bootloader.
+
+endchoice
+
+choice BOOT_LCD_RGB_GPIO_WIDTH
+    prompt "Parallel RGB GPIO data width"
+    default BOOT_LCD_RGB_GPIO_16BIT
+
+config BOOT_LCD_RGB_GPIO_16BIT
+    bool "16-bit RGB565 (PD1-PD11 and PD13-PD17)"
+    help
+      Route the 16 RGB565 data signals and the four timing signals through
+      PD1-PD11 and PD13-PD21. This matches the default board profile.
+
+config BOOT_LCD_RGB_GPIO_24BIT
+    bool "24-bit RGB888 (PD0-PD17 and PE0-PE5)"
+    help
+      Route all 24 RGB888 data signals through PD0-PD17 and PE0-PE5, with
+      timing signals on PD18-PD21. Select this only when the board routes all
+      of these signals; the extra pins may conflict with I2C, Wi-Fi, or keys.
+
+endchoice
+
+config BOOT_LOGO_IMAGE_PATH
+    string "Source image path"
+    default "assets/logo/allwinner_boot_logo.png"
+    help
+      PNG, JPEG, BMP, or another Pillow-supported source image. Relative paths
+      are resolved from the top-level SCons project directory. For standalone
+      builds this is the Bootloader source directory. When the Boot Logo is
+      enabled, SCons converts this file to the final image path declared by
+      the Logo partition in flash_layout.json.
+
+config BOOT_LOGO_IMAGE_WIDTH
+    int "Converted image width (pixels, decimal)"
+    range 1 4096
+    default 320
+
+config BOOT_LOGO_IMAGE_HEIGHT
+    int "Converted image height (pixels, decimal)"
+    range 1 4096
+    default 180
+
+config BOOT_FRAMEBUFFER_ADDR
+    hex "Framebuffer address"
+    default 0x81B00000 if BOOT_SOC_F1C100S
+    default 0x83B00000 if BOOT_SOC_F1C200S
+
+config BOOT_LOGO_BACKGROUND_COLOR
+    hex "Background color (RGB565)"
+    range 0x0000 0xFFFF
+    default 0x0000
+
+choice BOOT_LOGO_HORIZONTAL_ALIGNMENT
+    prompt "Horizontal alignment"
+    default BOOT_LOGO_ALIGN_H_CENTER
+
+config BOOT_LOGO_ALIGN_H_LEFT
+    bool "Left"
+
+config BOOT_LOGO_ALIGN_H_CENTER
+    bool "Center"
+
+config BOOT_LOGO_ALIGN_H_RIGHT
+    bool "Right"
+
+endchoice
+
+choice BOOT_LOGO_VERTICAL_ALIGNMENT
+    prompt "Vertical alignment"
+    default BOOT_LOGO_ALIGN_V_CENTER
+
+config BOOT_LOGO_ALIGN_V_TOP
+    bool "Top"
+
+config BOOT_LOGO_ALIGN_V_CENTER
+    bool "Center"
+
+config BOOT_LOGO_ALIGN_V_BOTTOM
+    bool "Bottom"
+
+endchoice
+
+config BOOT_LOGO_BACKLIGHT_PERCENT
+    int "Backlight brightness (%)"
+    range 1 100
+    default 40
+
+config BOOT_LCD_WIDTH
+    int "LCD width"
+    default 480
+
+config BOOT_LCD_HEIGHT
+    int "LCD height"
+    default 800
+
+config BOOT_LCD_BIT_DEPTH
+    int "LCD framebuffer bit depth"
+    range 16 16
+    default 16
+
+config BOOT_LCD_PIXEL_CLOCK_HZ
+    int "LCD pixel clock (Hz)"
+    default 16000000
+
+config BOOT_LCD_HSYNC_BACK_PORCH
+    int "Horizontal back porch"
+    default 8
+
+config BOOT_LCD_HSYNC_FRONT_PORCH
+    int "Horizontal front porch"
+    default 40
+
+config BOOT_LCD_HSYNC_PULSE_WIDTH
+    int "Horizontal sync pulse width"
+    default 2
+
+config BOOT_LCD_VSYNC_BACK_PORCH
+    int "Vertical back porch"
+    default 8
+
+config BOOT_LCD_VSYNC_FRONT_PORCH
+    int "Vertical front porch"
+    default 12
+
+config BOOT_LCD_VSYNC_PULSE_WIDTH
+    int "Vertical sync pulse width"
+    default 2
+
+config BOOT_LCD_DCLK_PHASE
+    int "Data clock phase (0-2)"
+    range 0 2
+    default 0
+
+config BOOT_LCD_RGB_ORDER
+    bool "Use RGB channel order"
+    default y
+
+config BOOT_LCD_HSYNC_INVERT
+    bool "Invert HSYNC"
+    default n
+
+config BOOT_LCD_VSYNC_INVERT
+    bool "Invert VSYNC"
+    default n
+
+config BOOT_LCD_DEN_INVERT
+    bool "Invert data enable"
+    default n
+
+config BOOT_LCD_CLK_INVERT
+    bool "Invert pixel clock"
+    default y
+
+endmenu
+
+endif

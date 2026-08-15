@@ -10,9 +10,51 @@ from kconfig.kconfig import run_command
 COMMANDS = ("defconfig", "olddefconfig", "menuconfig", "savedefconfig")
 
 
-def _build_config(paths):
+def _symbol(kconf, name):
+    symbol = kconf.syms.get(name)
+    if symbol is None:
+        raise RuntimeError("%s is not defined" % name)
+    return symbol
+
+
+def _config_int(kconf, name):
+    return int(_symbol(kconf, name).str_value, 0)
+
+
+def _logo_config(kconf, image_root, max_size):
+    enabled = kconf.syms.get("BOOT_USING_LOGO")
+    if enabled is None or enabled.tri_value != 2:
+        return None
+    if max_size is None or max_size <= 0:
+        raise RuntimeError("Boot Logo is enabled but no Logo partition exists")
+
+    source = _symbol(kconf, "BOOT_LOGO_IMAGE_PATH").str_value.strip()
+    if not source:
+        raise RuntimeError("BOOT_LOGO_IMAGE_PATH cannot be empty")
+    if not os.path.isabs(source):
+        source = os.path.join(image_root, source)
+
+    width = _config_int(kconf, "BOOT_LOGO_IMAGE_WIDTH")
+    height = _config_int(kconf, "BOOT_LOGO_IMAGE_HEIGHT")
+    lcd_width = _config_int(kconf, "BOOT_LCD_WIDTH")
+    lcd_height = _config_int(kconf, "BOOT_LCD_HEIGHT")
+    if width > lcd_width or height > lcd_height:
+        raise RuntimeError(
+            "Boot Logo output %dx%d exceeds LCD %dx%d"
+            % (width, height, lcd_width, lcd_height)
+        )
+
+    return {
+        "source": os.path.normpath(source),
+        "size": "%dx%d" % (width, height),
+        "max_size": max_size,
+    }
+
+
+def _build_config(kconf, paths, image_root, logo_max_size):
     return {
         "header": paths["header"],
+        "logo": _logo_config(kconf, image_root, logo_max_size),
     }
 
 
@@ -92,13 +134,15 @@ def configure_bootloader(root, external_defconfig=None, output_root=None):
     return result
 
 
-def load_build_config(root, external_defconfig=None, output_root=None):
+def load_build_config(root, external_defconfig=None, logo_max_size=None,
+                      output_root=None, image_root=None):
     """Run Bootloader Kconfig integration and return SCons build inputs."""
     root = os.path.abspath(root)
-    _, paths = configure_bootloader(
+    image_root = os.path.abspath(image_root or root)
+    kconf, paths = configure_bootloader(
         root, external_defconfig, output_root=output_root)
     try:
-        return _build_config(paths)
+        return _build_config(kconf, paths, image_root, logo_max_size)
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
         print("Invalid Bootloader build configuration: %s" % error)
         Exit(1)

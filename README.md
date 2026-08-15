@@ -8,26 +8,153 @@ This is a minimalist bootloader for F1C100s/F1C200s, to boot a baremetal or rtos
 
 ### Build and Download
 ```shell
-# Using scons build
+# Create or refresh the standalone configuration, then build with SCons
+scons --defconfig
+scons --menuconfig
 scons -j24
 
-# Using sunxi-fel tool download bootloader
-tools\sunxi\xfel.exe spinor write 0x00000000 boot.bin
+# Using xfel to write the Bootloader to SPI NOR
+tools\sunxi\xfel.exe spinor write 0x00000000 build\bootloader.bin
 
 # Or Using xfel tools download to ddr and running
 tools\sunxi\xfel.exe ddr
-tools\sunxi\xfel.exe write 0x81F80000 boot.bin
+tools\sunxi\xfel.exe write 0x81F80000 build\bootloader.bin
 tools\sunxi\xfel.exe exec 0x81F80000
 ```
+
+The standalone feature configuration is defined by `Kconfig`. The tracked
+`defconfig` seeds the local `.config`, and Kconfiglib generates
+`build/generated/autoconf.h` for SCons. All source-level settings use
+`CONFIG_*` macros; no RT-Thread `rtconfig.h` is used. Physical flash partitions
+and the Application load address are intentionally separate from Kconfig and
+come from `flash_layout.json`. Its current `schema_version` is 1. Sizes are
+decimal byte counts; offsets and addresses are hexadecimal strings. Only SCons is supported at
+present; CMake integration is reserved for a later phase.
+
+The supported SCons configuration commands are:
+
+```shell
+scons --defconfig
+scons --olddefconfig
+scons --menuconfig
+scons --savedefconfig
+```
+
+Install the Python dependency with
+`python -m pip install -r tools/kconfig/requirements.txt` when Kconfiglib is not
+already available. `RTT_EXEC_PATH` may point to the GNU Arm toolchain;
+`CROSS_COMPILE` may override the default `arm-none-eabi-` prefix.
+
+The Bootloader build reads only its own `BOOT_*` feature settings. A parent
+build supplies a product flash layout explicitly; the Bootloader never loads
+or parses the parent's RT-Thread configuration. After the Bootloader displays
+its logo, the Application initializes the display again during normal startup.
+
+A parent SCons project passes its product defconfig, flash layout, and output
+directory when including the Bootloader. The returned value exposes the
+validated layout and generated artifacts without requiring the parent to load
+Kconfiglib:
+
+```python
+bootloader = SConscript(
+    './bootloader/SConscript',
+    variant_dir='build/bootloader',
+    duplicate=False,
+    exports={
+        'BOOTLOADER_DEFCONFIG': os.path.abspath(
+            'board/config/bootloader/defconfig'),
+        'BOOTLOADER_FLASH_LAYOUT': os.path.abspath(
+            'board/config/flash_layout.json'),
+        'BOOTLOADER_OUTPUT_ROOT': os.path.abspath('build'),
+    })
+flash_layout = bootloader['flash_layout']
+application = bootloader['application']
+partition_table = bootloader['partition_table']
+```
+
+The included SConscript registers the prefixed `--bootloader-defconfig`,
+`--bootloader-olddefconfig`, `--bootloader-menuconfig`, and
+`--bootloader-savedefconfig` commands and owns all generated-file handling.
+The parent does not import the Bootloader Kconfig Python implementation.
+`flash_layout` contains validated basic Python values and no FEL commands.
+Image paths name final artifacts relative to the top-level SCons project root,
+so a parent can own product-specific outputs without changing this repository.
+`application` supplies the bootable partition's
+load address and size for the parent linker. The same build generates
+`generated/flash_layout.h` plus a CRC-protected, redundant
+`partition-table.bin`. The two independently checksummed copies have explicit
+selection priorities. At runtime the Bootloader validates both copies and
+obtains the Logo and bootable Application locations from the highest-priority
+valid copy; only the partition-table bootstrap location is compiled in.
+
+Partition subtypes are extensible without changing the 48-byte on-flash entry.
+IDs 0 through 15 are standard values (`firmware`, `filesystem`,
+`configuration`, `calibration`, `certificate`, `database`, `resource`,
+`user_data`, `backup`, and `raw` cover common payloads); 16 through 127 are
+reserved for future standard values. A product may declare lower-snake-case
+names in the top-level `custom_subtypes` object with IDs from 128 through 255.
+The generated header exports every standard and custom value as a
+`FLASH_LAYOUT_SUBTYPE_*` macro. Host flashing is selected by partition name and
+`flash_sets`, so subtype does not constrain the input file format.
+
+### Boot Logo
+
+`CONFIG_BOOT_USING_LOGO` enables the standalone Bootloader display path. The
+driver accepts an RGB565 `BI_BITFIELDS` BMP that is no larger than the LCD or
+the configured Logo partition. It does not scale images at runtime.
+
+`LCD panel initialization driver` selects the panel-side startup method.
+`Generic RGB panel` is the default: it skips all serial commands and configures
+only the display controller, parallel RGB pins, framebuffer, and backlight.
+Select `Sitronix ST7701S` to send the existing three-wire command sequence
+through the board profile's CS/SCK/SDA pins. LCD timing and polarity remain
+separate Kconfig settings for either selection.
+
+`Parallel RGB GPIO data width` is independent from the RGB565 framebuffer
+format. The default 16-bit option uses PD1-PD11 and PD13-PD21 and enables the
+TCON RGB565 dither path. The optional 24-bit RGB888 route uses PD0-PD21 plus
+PE0-PE5 and disables output dithering. Select 24-bit only on boards that route
+all six additional PE signals; those pins are shared with other peripherals on
+many F1C100s/F1C200s designs.
+
+Set `CONFIG_BOOT_LOGO_IMAGE_PATH` to a Pillow-supported source image. Relative
+paths are resolved from the top-level SCons project directory; for standalone
+builds this is the Bootloader directory. During a normal SCons build,
+`tools/image/convert_to_rgb565_bmp.py` automatically creates the Logo
+partition's configured final image (standalone default: `build/bootlogo.bmp`)
+using the decimal width and height configured by
+`CONFIG_BOOT_LOGO_IMAGE_WIDTH` and `CONFIG_BOOT_LOGO_IMAGE_HEIGHT`. Their
+defaults are 320x180, with `contain` and a black `#000000` background. The
+supplied generic source is `assets/logo/allwinner_boot_logo.png`;
+product-specific sources belong in the parent product repository.
+
+The horizontal alignment can be Left, Center, or Right, and the vertical
+alignment can be Top, Center, or Bottom. Both default to Center. Before reading
+or validating the BMP, the driver fills the framebuffer with
+`CONFIG_BOOT_LOGO_BACKGROUND_COLOR` (default RGB565 `0x0000`) and cleans the
+D-cache. This prevents a warm reset from briefly scanning the previous frame.
+
+The standalone `flash_layout.json` reserves `0x0000A000` through `0x0000BFFF`
+for two partition-table copies and `0x0000C000` through `0x000FFFFF` for the
+optional Logo. The Application starts at `0x00100000`. A manually provisioned
+device must receive the table as well as the selected images:
+
+```shell
+tools\sunxi\xfel.exe spinor write 0x0000A000 build\partition-table.bin
+tools\sunxi\xfel.exe spinor write 0x0000C000 build\bootlogo.bmp
+```
+
+See `tools/image/README.md` for conversion details.
 
 ### Startup Step
 ```
 -> ROM Code loading bootloader to SRAM 0x00000000 address
     -> Bootloader loading self to DDR RAM 0x81F80000 address
         -> Jump to DDR RAM to continue executing the bootloader
-            -> Read file header information in the images
-                -> Load the image to DDR RAM 0x80000000 address
-                    -> Jump to image in the DRR RAM
+            -> Validate and select a redundant flash partition table
+                -> Locate the bootable Application entry
+                    -> Validate and load the image at the table load address
+                        -> Jump to the loaded image
 ```
 
 The purpose of copying the bootloader self to the DDR RAM is to perform the image copy faster<br>
@@ -146,7 +273,7 @@ With the `reset/exec` command of `xfel` tools, the whole process of `burning and
   Jan 29 2026 21:17:34    GCC 10.3.1
 --------------------------------------
 Image size: 1295276
-Copy nor flash 0x0000a000 to ddr ram 0x0x80000000 ... OK
+Copy nor flash 0x0000a000 to ddr ram 0x80000000 ... OK
 Starting Images..
 
  \ | /

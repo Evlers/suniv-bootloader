@@ -6,6 +6,11 @@
  * 2026-03-10     Evlers       first implementation
  */
 
+#ifndef _SYS_GPIO_H_
+#define _SYS_GPIO_H_
+
+#include <stdint.h>
+
 /* IO default function */
 #define IO_INPUT         (0x00)
 #define IO_OUTPUT        (0x01)
@@ -58,3 +63,8 @@ enum gpio_pin
 };
 
 void sys_gpio_func_sel(enum gpio_port port, enum gpio_pin pin, uint8_t func);
+void sys_gpio_set_value(enum gpio_port port, enum gpio_pin pin, uint8_t value);
+void sys_gpio_set_pull(enum gpio_port port, enum gpio_pin pin, uint8_t pull);
+void sys_gpio_set_drive(enum gpio_port port, enum gpio_pin pin, uint8_t drive);
+
+#endif /* _SYS_GPIO_H_ */

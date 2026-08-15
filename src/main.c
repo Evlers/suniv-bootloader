@@ -13,6 +13,7 @@
 #include "sys-uart.h"
 #include "sys-cache.h"
 #include "sys-mmu.h"
+#include "sys-display.h"
 #include "io.h"
 #include "sunxi_image.h"
 #include "shared_data.h"
@@ -90,6 +91,9 @@ int main(void)
 {
     struct flash_partition_table partition_table;
     const struct flash_partition *application;
+#ifdef CONFIG_BOOT_USING_LOGO
+    const struct flash_partition *logo;
+#endif
     uint32_t image_size = 0;
 
     board_init();
@@ -103,6 +107,13 @@ int main(void)
         nor_flash_exit();
         request_fel_reboot();
     }
+
+#ifdef CONFIG_BOOT_USING_LOGO
+    logo = flash_partition_find_subtype(
+        &partition_table, FLASH_LAYOUT_SUBTYPE_LOGO);
+    if (logo != NULL)
+        sys_display_show_boot_logo(logo->offset, logo->size);
+#endif
 
     application = flash_partition_find_bootable_app(&partition_table);
     if (application == NULL)

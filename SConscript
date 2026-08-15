@@ -6,6 +6,7 @@ conscript = File('SConscript')
 fn = conscript.rfile()
 name = fn.name
 cwd = os.path.dirname(fn.abspath)
+PROJECT_ROOT = Dir('#').abspath
 
 try:
     Import('BOOTLOADER_ROOT')
@@ -31,14 +32,16 @@ except:
 sys.path.insert(0, os.path.join(BOOTLOADER_ROOT, 'tools'))
 
 from kconfig.scons import load_build_config
+from image.scons import add_logo_target
 from layout.flash_layout import load_layout
 from layout.scons import add_layout_targets
 
 try:
     flash_layout = load_layout(
-        BOOTLOADER_FLASH_LAYOUT, image_root=Dir('#').abspath)
+        BOOTLOADER_FLASH_LAYOUT, image_root=PROJECT_ROOT)
     bootloader_partition = flash_layout['bootloader']
     application_partition = flash_layout['application']
+    logo_partition = flash_layout['logo']
 except (OSError, TypeError, ValueError) as error:
     print('Invalid flash layout: %s' % error)
     Exit(1)
@@ -46,11 +49,21 @@ except (OSError, TypeError, ValueError) as error:
 BOOTLOADER_OUTPUT_ROOT = os.path.abspath(BOOTLOADER_OUTPUT_ROOT)
 build_config = load_build_config(
     BOOTLOADER_ROOT, BOOTLOADER_DEFCONFIG,
-    output_root=BOOTLOADER_OUTPUT_ROOT)
+    logo_partition['size'] if logo_partition else None,
+    output_root=BOOTLOADER_OUTPUT_ROOT, image_root=PROJECT_ROOT)
 BOOT_CONFIG_HEADER = build_config['header']
 BOOT_LINKFLAGS = (
     ' -Wl,--defsym=BOOTLOADER_IMAGE_MAX_SIZE=0x%08X' %
     bootloader_partition['size'])
+
+if build_config['logo'] is not None:
+    if logo_partition is None or logo_partition['image_path'] is None:
+        print('Invalid flash layout: enabled Boot Logo has no image path')
+        Exit(1)
+if (build_config['logo'] is None and logo_partition is not None and
+        logo_partition['name'] in flash_layout['flash_sets']['default']):
+    print('Invalid flash layout: default flash set contains a disabled Boot Logo')
+    Exit(1)
 
 BUILD = 'release'
 # BUILD = 'debug'
@@ -133,6 +146,10 @@ env.Depends(objects, [BOOT_CONFIG_HEADER, FLASH_LAYOUT_HEADER])
 program = env.Program('bootloader.elf', objects)
 env.Depends(program, layout_targets['partition_table'])
 
+logo_target = add_logo_target(
+    env, program, build_config['logo'], BOOTLOADER_ROOT,
+    logo_partition['image_path'] if logo_partition else None)
+
 env.AddPostAction('bootloader.elf',
                   '$OBJDUMP -D -S $TARGET > "' + BOOTLOADER_ASM + '"\n')
 env.AddPostAction('bootloader.elf',
@@ -156,6 +173,8 @@ bootloader = {
     'partitions_header': layout_targets['partitions_header'],
     'partition_table': layout_targets['partition_table'],
     'application': application_partition,
+    'logo_target': logo_target[0] if logo_target else None,
+    'logo_enabled': build_config['logo'] is not None,
 }
 
 Return('bootloader')
