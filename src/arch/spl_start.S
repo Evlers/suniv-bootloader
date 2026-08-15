@@ -116,6 +116,9 @@ reset:
 .global save_boot_params_ret
 save_boot_params_ret:
 
+    /* A retained FEL request must be handled before any hardware init. */
+    bl check_fel_request
+
     /* Initial system jtag, clock, ddr add uart */
     bl sys_jtag_init
     bl sys_clock_init

@@ -12,9 +12,9 @@
 #include "board.h"
 #include "sys-uart.h"
 #include "sys-cache.h"
+#include "io.h"
 #include "sunxi_image.h"
 #include "shared_data.h"
-#include "fel_utils.h"
 #include "image.h"
 
 #ifndef IMAGE_FLASH_ADDR
@@ -23,6 +23,13 @@
 #ifndef IMAGE_RUN_ADDR
 #define IMAGE_RUN_ADDR              (0x80000000)
 #endif
+
+#define FEL_REQUEST_MAGIC        0xAA55AA55U
+#define SUNIV_WDOG_BASE          0x01C20CA0U
+#define SUNIV_WDOG_CTRL          (SUNIV_WDOG_BASE + 0x10U)
+#define SUNIV_WDOG_CFG           (SUNIV_WDOG_BASE + 0x14U)
+#define SUNIV_WDOG_MODE          (SUNIV_WDOG_BASE + 0x18U)
+#define SUNIV_WDOG_RESTART_KEY   ((0x0A57U << 1) | 1U)
 
 void show_banner (void)
 {
@@ -66,25 +73,33 @@ static void jump_to_image(uint32_t run_addr)
     jump();
 }
 
+static void request_fel_reboot(void)
+{
+    kprintf("Resetting into FEL mode\r\n");
+    sys_uart_wait_tx_done();
+
+    /* The reset preserves the SRAM request. The next Bootloader entry handles
+     * it before touching clocks or peripherals, then enters the BROM FEL code. */
+    shared_data.return_to_fel = FEL_REQUEST_MAGIC;
+    write32(SUNIV_WDOG_CFG, 1U);
+    write32(SUNIV_WDOG_MODE, 0U);
+    write32(SUNIV_WDOG_MODE, 1U);
+    write32(SUNIV_WDOG_CTRL, SUNIV_WDOG_RESTART_KEY);
+
+    while (1)
+    {
+    }
+}
+
 int main(void)
 {
     board_init();
     show_banner();
 
-    /* check if return to FEL */
-    if (shared_data.return_to_fel == 0xAA55AA55)
-    {
-        __fel:
-        kprintf("Return to FEL mode\r\n");
-        sys_uart_wait_tx_done();
-        shared_data.return_to_fel = 0;
-        return_to_fel(shared_data.fel_stash.sp, shared_data.fel_stash.lr);
-    }
-
     /* loading image to runing address */
     if (nor_flash_bin_image_loader(IMAGE_FLASH_ADDR, IMAGE_RUN_ADDR))
     {
-        goto __fel;
+        request_fel_reboot();
     }
 
     /* clean dcache */

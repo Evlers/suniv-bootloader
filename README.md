@@ -60,9 +60,11 @@ system_vectors:
 - Program Vectors (system_vectors): This is a global symbol pointing to the program’s reset vector. The instruction b reset jumps to the reset handler, usually for system initialization.
 
 ### Return to FEL Mode
-The bootloader supports returning to `FEL` mode when running<br>
-In the bootloader, you can call `return_to_fel` to return to `FEL` mode<br>
-The application can `restart` into `FEL` mode by writing specific data through the `.sram_share_range` section set in the link file<br>
+The application can restart into `FEL` mode by writing the request signature
+to `.sram_share_range` and issuing a watchdog reset. The Bootloader consumes
+that request at its earliest reset entry, before changing clocks, DRAM, SPI,
+MMU, or display state, and then enters the BROM FEL routine. Do not call
+`return_to_fel` after Bootloader hardware initialization.
 Here is an example of reworking to FEL mode (based on RT-Threads):
 ```c
 struct shared_data

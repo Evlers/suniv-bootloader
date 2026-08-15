@@ -59,12 +59,12 @@ system_vectors:
 - 镜像大小（image_size）： 接下来是镜像的大小，用 image_size 来表示。这个值通常是通过 Bootloader 读取来确定镜像的大小，以确保 Bootloader 可以正确加载整个镜像。<br>
 - 程序向量（system_vectors）： 这是一个全局符号，指向程序的复位向量。通过 b reset 跳转到复位处理程序，通常用来初始化系统。<br>
 
-### 返回到FEL模式
-Bootloader支持在运行时返回`FEL`模式<br>
-在Bootloader中，你可以调用`return_to_fel`来返回`FEL`模式<br>
-在应用程序中，可以通过写入特定数据到连接文件中的`.sram_share_range`段来返回`FEL`模式<br>
-应用程序可以通过链接文件中设置的`.sram_share_range`段写入特定的数据，`重启`到`FEL`模式<br>
-下面是一个重启到FEL模式的例子(基于RT-Threads):
+### 返回到 FEL 模式
+
+Application 可以向链接脚本中的 `.sram_share_range` 写入 FEL 请求标志，然后触发看门狗
+复位。Bootloader 在复位入口最早阶段消费该请求，在修改时钟、DRAM、SPI、MMU 或显示
+状态之前进入 BROM FEL。Bootloader 完成硬件初始化后不要直接调用 `return_to_fel`。
+下面是一个基于 RT-Thread 的 FEL 重启示例：
 ```c
 struct shared_data
 {
