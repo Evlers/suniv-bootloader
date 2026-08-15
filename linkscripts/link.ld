@@ -105,3 +105,5 @@ SECTIONS
     . = ALIGN(4);
     _end = . ;
 }
+
+ASSERT(__spl_size <= BOOTLOADER_IMAGE_MAX_SIZE, "bootloader image exceeds configured flash partition")

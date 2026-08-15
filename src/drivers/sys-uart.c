@@ -30,7 +30,7 @@ void sys_uart_init(void)
 {
     uint32_t addr;
     uint32_t val;
-#if defined(USE_UART0)
+#if defined(CONFIG_BOOT_CONSOLE_UART0)
 #if defined(UART_TX_GPIO_PORT) && defined(UART_RX_GPIO_PORT) && defined(UART_TX_GPIO_PIN) && defined(UART_RX_GPIO_PIN) && defined(UART_GPIO_FUNC)
     sys_gpio_func_sel(UART_TX_GPIO_PORT, UART_TX_GPIO_PIN, UART_GPIO_FUNC);
     sys_gpio_func_sel(UART_RX_GPIO_PORT, UART_RX_GPIO_PIN, UART_GPIO_FUNC);
@@ -69,7 +69,7 @@ void sys_uart_init(void)
     val &= ~0x1f;
     val |= (0x3 << 0) | (0 << 2) | (0x0 << 3);
     write32(addr + 0x0c, val);
-#elif defined(USE_UART1)
+#elif defined(CONFIG_BOOT_CONSOLE_UART1)
 #if defined(UART_TX_GPIO_PORT) && defined(UART_RX_GPIO_PORT) && defined(UART_TX_GPIO_PIN) && defined(UART_RX_GPIO_PIN) && defined(UART_GPIO_FUNC)
     sys_gpio_func_sel(UART_TX_GPIO_PORT, UART_TX_GPIO_PIN, UART_GPIO_FUNC);
     sys_gpio_func_sel(UART_RX_GPIO_PORT, UART_RX_GPIO_PIN, UART_GPIO_FUNC);
@@ -108,7 +108,7 @@ void sys_uart_init(void)
     val &= ~0x1f;
     val |= (0x3 << 0) | (0 << 2) | (0x0 << 3);
     write32(addr + 0x0c, val);
-#elif defined(USE_UART2)
+#elif defined(CONFIG_BOOT_CONSOLE_UART2)
 #if defined(UART_TX_GPIO_PORT) && defined(UART_RX_GPIO_PORT) && defined(UART_TX_GPIO_PIN) && defined(UART_RX_GPIO_PIN) && defined(UART_GPIO_FUNC)
     sys_gpio_func_sel(UART_TX_GPIO_PORT, UART_TX_GPIO_PIN, UART_GPIO_FUNC);
     sys_gpio_func_sel(UART_RX_GPIO_PORT, UART_RX_GPIO_PIN, UART_GPIO_FUNC);
@@ -152,11 +152,11 @@ void sys_uart_init(void)
 
 static void sys_uart_putc(char c)
 {
-#if defined(USE_UART0)
+#if defined(CONFIG_BOOT_CONSOLE_UART0)
     uint32_t addr = 0x01c25000;
-#elif defined(USE_UART1)
+#elif defined(CONFIG_BOOT_CONSOLE_UART1)
     uint32_t addr = 0x01c25400;
-#elif defined(USE_UART2)
+#elif defined(CONFIG_BOOT_CONSOLE_UART2)
     uint32_t addr = 0x01c25800;
 #endif
 
@@ -175,11 +175,11 @@ void sys_uart_puts(char *s)
 
 void sys_uart_wait_tx_done(void)
 {
-#if defined(USE_UART0)
+#if defined(CONFIG_BOOT_CONSOLE_UART0)
     uint32_t addr = 0x01c25000;
-#elif defined(USE_UART1)
+#elif defined(CONFIG_BOOT_CONSOLE_UART1)
     uint32_t addr = 0x01c25400;
-#elif defined(USE_UART2)
+#elif defined(CONFIG_BOOT_CONSOLE_UART2)
     uint32_t addr = 0x01c25800;
 #endif
 

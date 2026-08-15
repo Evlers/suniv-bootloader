@@ -12,17 +12,12 @@
 #include "board.h"
 #include "sys-uart.h"
 #include "sys-cache.h"
+#include "sys-mmu.h"
 #include "io.h"
 #include "sunxi_image.h"
 #include "shared_data.h"
 #include "image.h"
-
-#ifndef IMAGE_FLASH_ADDR
-#define IMAGE_FLASH_ADDR            (0x0000A000)
-#endif
-#ifndef IMAGE_RUN_ADDR
-#define IMAGE_RUN_ADDR              (0x80000000)
-#endif
+#include "flash_partition.h"
 
 #define FEL_REQUEST_MAGIC        0xAA55AA55U
 #define SUNIV_WDOG_BASE          0x01C20CA0U
@@ -50,9 +45,9 @@ void show_banner (void)
     kprintf("██║  ██║███████╗███████╗╚███╔███╔╝██║██║ ╚████║██║ ╚████║███████╗██║  ██║ \r\n");
     kprintf("╚═╝  ╚═╝╚══════╝╚══════╝ ╚══╝╚══╝ ╚═╝╚═╝  ╚═══╝╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝ \r\n");
 
-    kprintf("-----------------------------------------\r\n");
-    kprintf("  Allwinner F Series (SUNIV) Bootloader\r\n");
-    kprintf("  %s %s  ", __DATE__, __TIME__);
+    kprintf("------------------------------------------------\r\n");
+    kprintf("  Allwinner F Series (SUNIV) Bootloader v%s \r\n", CONFIG_BOOT_VERSION_STRING);
+    kprintf("  %s %s     ", __DATE__, __TIME__);
 #if defined(__ARMCC_VERSION)
     kprintf("  ARM CLANG %u", __ARMCC_VERSION);
 #elif defined(__ICCARM__)
@@ -63,7 +58,7 @@ void show_banner (void)
     kprintf("UNKNOWN CC");
 #endif
     kprintf("\r\n");
-    kprintf("-----------------------------------------\r\n");
+    kprintf("------------------------------------------------\r\n");
 }
 
 static void jump_to_image(uint32_t run_addr)
@@ -93,19 +88,42 @@ static void request_fel_reboot(void)
 
 int main(void)
 {
+    struct flash_partition_table partition_table;
+    const struct flash_partition *application;
+    uint32_t image_size = 0;
+
     board_init();
     show_banner();
 
-    /* loading image to runing address */
-    if (nor_flash_bin_image_loader(IMAGE_FLASH_ADDR, IMAGE_RUN_ADDR))
+    sys_mmu_init();
+
+    nor_flash_init();
+    if (flash_partition_table_load(&partition_table))
     {
+        nor_flash_exit();
         request_fel_reboot();
     }
 
-    /* clean dcache */
-    sys_cpu_dcache_clean((void *)IMAGE_RUN_ADDR, sys_cpu_dcache_line_size());
+    application = flash_partition_find_bootable_app(&partition_table);
+    if (application == NULL)
+    {
+        kprintf("No bootable application partition\r\n");
+        nor_flash_exit();
+        request_fel_reboot();
+    }
+
+    if (nor_flash_bin_image_loader(application->offset, application->load_address,
+                                   application->size, &image_size))
+    {
+        nor_flash_exit();
+        request_fel_reboot();
+    }
+    nor_flash_exit();
+
+    sys_cpu_dcache_clean((void *)application->load_address, image_size);
+    sys_cpu_icache_invalidate((void *)application->load_address, image_size);
 
     /* jump to image */
     kprintf("Starting Images..\r\n");
-    jump_to_image(IMAGE_RUN_ADDR);
+    jump_to_image(application->load_address);
 }

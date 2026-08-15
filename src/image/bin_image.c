@@ -11,7 +11,6 @@
 #include <kservice.h>
 #include <compiler.h>
 #include "image.h"
-#include "sys-mmu.h"
 #include "sys-spi.h"
 
 #ifdef USING_SFUD
@@ -29,7 +28,7 @@ struct image_file_head
     uint32_t image_size;
 };
 
-u_inline void nor_flash_init(void)
+void nor_flash_init(void)
 {
     sys_spi_init();
 #ifdef USING_SFUD
@@ -38,7 +37,7 @@ u_inline void nor_flash_init(void)
 #endif
 }
 
-u_inline void nor_flash_read(uint32_t addr, void *buf, size_t size)
+void nor_flash_read(uint32_t addr, void *buf, size_t size)
 {
 #ifdef USING_SFUD
     sfud_read(flash_dev, addr, size, (uint8_t *)buf);
@@ -47,7 +46,7 @@ u_inline void nor_flash_read(uint32_t addr, void *buf, size_t size)
 #endif
 }
 
-u_inline void nor_flash_exit(void)
+void nor_flash_exit(void)
 {
 #ifdef USING_SFUD
     /* When using a Flash memory of 16MB or larger, sfud will switch the Flash to a 4-byte address mode.
@@ -58,37 +57,38 @@ u_inline void nor_flash_exit(void)
     sys_spi_deinit();
 }
 
-int nor_flash_bin_image_loader (uint32_t loader_addr, uint32_t run_addr)
+int nor_flash_bin_image_loader(uint32_t loader_addr, uint32_t run_addr,
+                               uint32_t max_size, uint32_t *loaded_size)
 {
     void *run_ptr = (void *)run_addr;
     struct image_file_head *h = run_ptr;
 
-    nor_flash_init();
-
     /* read head in images */
     nor_flash_read(loader_addr, h, sizeof(struct image_file_head));
 
-    if (h->flag == 0xAA55AA55)
+    if (h->flag == 0xAA55AA55 &&
+        h->image_size >= sizeof(struct image_file_head) &&
+        h->image_size <= max_size &&
+        run_addr <= UINT32_MAX - h->image_size)
     {
         kprintf("Image size: %u\r\n", h->image_size);
         kprintf("Copy nor flash 0x%08x to ddr ram 0x%p ...", loader_addr, run_ptr);
-        sys_mmu_init();
         nor_flash_read(loader_addr, run_ptr, h->image_size);
         kprintf(" OK\r\n");
+        if (loaded_size)
+            *loaded_size = h->image_size;
     }
     else
     {
-        kprintf("Image head error\r\n");
+        kprintf("Image header or configured size is invalid\r\n");
         kprintf("Startup file example:\r\n");
         kprintf("_start:\r\n"
                 "    b system_vectors\r\n"
                 "    .long 0xaa55aa55\r\n"
                 "    .long 0\r\n"
                 "    .long image_size\r\n");
-        nor_flash_exit();
         return -1;
     }
 
-    nor_flash_exit();
     return 0;
 }

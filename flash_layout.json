@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "flash": {
+    "device": "norflash0",
+    "size": 16777216,
+    "erase_size": 4096
+  },
+  "flash_sets": {
+    "default": [
+      "bootloader",
+      "partition_table",
+      "application"
+    ]
+  },
+  "partitions": [
+    {
+      "name": "bootloader",
+      "type": "bootloader",
+      "offset": "0x00000000",
+      "size": 40960,
+      "image": "build/bootloader.bin"
+    },
+    {
+      "name": "partition_table",
+      "type": "metadata",
+      "subtype": "partition_table",
+      "offset": "0x0000A000",
+      "size": 8192,
+      "image": "build/partition-table.bin"
+    },
+    {
+      "name": "bootlogo",
+      "type": "data",
+      "subtype": "logo",
+      "offset": "0x0000C000",
+      "size": 999424,
+      "image": "build/bootlogo.bmp"
+    },
+    {
+      "name": "application",
+      "type": "app",
+      "subtype": "factory",
+      "offset": "0x00100000",
+      "size": 6291456,
+      "image": "build/application.bin",
+      "bootable": true,
+      "load_address": "0x80000000"
+    },
+    {
+      "name": "filesystem",
+      "type": "data",
+      "subtype": "filesystem",
+      "offset": "0x00700000",
+      "size": 9437184,
+      "preserve": true
+    }
+  ]
+}

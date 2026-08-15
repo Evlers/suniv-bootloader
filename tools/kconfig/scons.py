@@ -1,0 +1,104 @@
+"""Kconfig support for standalone and parent-project SCons builds."""
+
+import os
+
+from SCons.Script import AddOption, Exit, GetOption
+
+from kconfig.kconfig import run_command
+
+
+COMMANDS = ("defconfig", "olddefconfig", "menuconfig", "savedefconfig")
+
+
+def _build_config(paths):
+    return {
+        "header": paths["header"],
+    }
+
+
+def _register_options(external):
+    option_prefix = "bootloader-" if external else ""
+    destination_prefix = "external_boot_" if external else "boot_"
+
+    for command in COMMANDS:
+        AddOption(
+            "--" + option_prefix + command,
+            dest=destination_prefix + command,
+            action="store_true",
+            default=False,
+            help="run Bootloader Kconfig %s" % command,
+        )
+
+    selected = [
+        command for command in COMMANDS
+        if GetOption(destination_prefix + command)
+    ]
+    if len(selected) > 1:
+        raise ValueError("Select only one Bootloader Kconfig command.")
+    return selected[0] if selected else None
+
+
+def configure_bootloader(root, external_defconfig=None, output_root=None):
+    """Configure a Bootloader build and process its SCons config command.
+
+    With no external defconfig, the standalone commands are --defconfig,
+    --olddefconfig, --menuconfig, and --savedefconfig. A parent project passes
+    its defconfig path and receives the corresponding --bootloader-* commands.
+    """
+    root = os.path.abspath(root)
+    external = external_defconfig is not None
+    if external:
+        if output_root is None:
+            raise RuntimeError("external Bootloader build requires an output root")
+        config_root = os.path.join(os.path.abspath(output_root), "bootloader")
+        config_path = os.path.join(config_root, ".config")
+        generated_dir = os.path.join(config_root, "generated")
+    else:
+        config_path = os.path.join(root, ".config")
+        generated_dir = os.path.join(root, "build", "generated")
+    defconfig_path = (
+        os.path.abspath(external_defconfig)
+        if external else os.path.join(root, "defconfig")
+    )
+
+    try:
+        command = _register_options(external)
+        if not os.path.isfile(defconfig_path):
+            raise RuntimeError(
+                "Bootloader defconfig does not exist: %s" % defconfig_path
+            )
+
+        arguments = {
+            "config_path": config_path,
+            "defconfig_path": defconfig_path,
+            "generated_dir": generated_dir,
+        }
+        if command == "menuconfig" and external:
+            run_command("defconfig", root, **arguments)
+            run_command("menuconfig", root, **arguments)
+            run_command("savedefconfig", root, **arguments)
+            result = None
+        elif command:
+            result = run_command(command, root, **arguments)
+        else:
+            default_command = "defconfig" if external else "olddefconfig"
+            result = run_command(default_command, root, **arguments)
+    except (OSError, RuntimeError, ValueError) as error:
+        print("Invalid Bootloader configuration: %s" % error)
+        Exit(1)
+
+    if command:
+        Exit(0)
+    return result
+
+
+def load_build_config(root, external_defconfig=None, output_root=None):
+    """Run Bootloader Kconfig integration and return SCons build inputs."""
+    root = os.path.abspath(root)
+    _, paths = configure_bootloader(
+        root, external_defconfig, output_root=output_root)
+    try:
+        return _build_config(paths)
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
+        print("Invalid Bootloader build configuration: %s" % error)
+        Exit(1)

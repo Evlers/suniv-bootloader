@@ -1,0 +1,46 @@
+mainmenu "F1C100s/F1C200s Bootloader Configuration"
+
+menu "Bootloader Core"
+
+choice
+    prompt "Target SoC"
+    default BOOT_SOC_F1C100S
+
+config BOOT_SOC_F1C100S
+    bool "Allwinner F1C100s (32 MiB DDR)"
+
+config BOOT_SOC_F1C200S
+    bool "Allwinner F1C200s (64 MiB DDR)"
+
+endchoice
+
+config BOOT_CPU_FREQ
+    int "CPU frequency (Hz)"
+    range 24000000 720000000
+    default 408000000
+
+config BOOT_VIDEO_PLL_FREQ
+    int "Video PLL frequency (Hz)"
+    range 30000000 600000000
+    default 297000000
+
+config BOOT_VERSION_STRING
+    string "Bootloader version string"
+    default "1.0.0"
+
+choice
+    prompt "Console UART"
+    default BOOT_CONSOLE_UART0
+
+config BOOT_CONSOLE_UART0
+    bool "UART0"
+
+config BOOT_CONSOLE_UART1
+    bool "UART1"
+
+config BOOT_CONSOLE_UART2
+    bool "UART2"
+
+endchoice
+
+endmenu

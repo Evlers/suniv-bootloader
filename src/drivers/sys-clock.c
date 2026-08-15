@@ -93,6 +93,49 @@ static void clock_set_pll_cpu(uint32_t clk)
     wait_pll_stable(F1C100S_CCU_BASE + CCU_PLL_CPU_CTRL);
 }
 
+static uint32_t clock_get_pll_video(void)
+{
+    uint32_t reg = read32(F1C100S_CCU_BASE + CCU_PLL_VIDEO_CTRL);
+    uint32_t n;
+    uint32_t m;
+
+    if (!(reg & (1U << 31)))
+        return 0;
+    if (!(reg & (1U << 24)))
+        return (reg & (1U << 25)) ? 270000000U : 297000000U;
+
+    n = ((reg >> 8) & 0x7FU) + 1U;
+    m = (reg & 0xFU) + 1U;
+    return 24000000U * n / m;
+}
+
+static void clock_set_pll_video(uint32_t clk)
+{
+    uint64_t product;
+    uint32_t divisor = 1U;
+    uint32_t n;
+    uint32_t m;
+
+    if (clock_get_pll_video() == clk)
+        return;
+
+    while (divisor <= 16U &&
+           ((uint64_t)clk * divisor) % 24000000U != 0U)
+        divisor++;
+    if (divisor > 16U)
+        return;
+
+    product = (uint64_t)clk * divisor;
+    n = (uint32_t)(product / 24000000U);
+    m = divisor;
+    if (n == 0U || n > 128U)
+        return;
+
+    write32(F1C100S_CCU_BASE + CCU_PLL_VIDEO_CTRL,
+            (1U << 31) | (1U << 24) | ((n - 1U) << 8) | (m - 1U));
+    wait_pll_stable(F1C100S_CCU_BASE + CCU_PLL_VIDEO_CTRL);
+}
+
 void sys_clock_init(void)
 {
     uint32_t val;
@@ -106,7 +149,7 @@ void sys_clock_init(void)
     write32(F1C100S_CCU_BASE + CCU_CPU_CFG, val);
     sdelay(100);
 
-    write32(F1C100S_CCU_BASE + CCU_PLL_VIDEO_CTRL, 0x81003e03);
+    clock_set_pll_video(CONFIG_BOOT_VIDEO_PLL_FREQ);
     sdelay(100);
     write32(F1C100S_CCU_BASE + CCU_PLL_PERIPH_CTRL, 0x80041800);
     sdelay(100);
@@ -118,7 +161,7 @@ void sys_clock_init(void)
     write32(F1C100S_CCU_BASE + CCU_DRAM_CLK_GATE, val);
     sdelay(100);
 
-    clock_set_pll_cpu(408000000);
+    clock_set_pll_cpu(CONFIG_BOOT_CPU_FREQ);
     val = read32(F1C100S_CCU_BASE + CCU_CPU_CFG);
     val &= ~(0x3 << 16);
     val |= (0x2 << 16);
