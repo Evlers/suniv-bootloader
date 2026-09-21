@@ -230,7 +230,9 @@ static int reboot(int argc, char **argv)
 }
 MSH_CMD_EXPORT(reboot, reboot the system);
 ```
-The `.sram_share_range` section is added to the `link` file in the application(image), **placed in the last 32 bytes of boot size**:
+The Application linker script places the `.sram_share_range` input section in
+the **last 32 bytes of the 36 KiB usable SRAM window**:
+
 ```
 /* Memory Spaces Definitions */
 MEMORY
@@ -268,36 +270,34 @@ With the `reset/exec` command of `xfel` tools, the whole process of `burning and
 ██╔══██║██║     ██║     ██║███╗██║██║██║╚██╗██║██║╚██╗██║██╔══╝  ██╔══██╗
 ██║  ██║███████╗███████╗╚███╔███╔╝██║██║ ╚████║██║ ╚████║███████╗██║  ██║
 ╚═╝  ╚═╝╚══════╝╚══════╝ ╚══╝╚══╝ ╚═╝╚═╝  ╚═══╝╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝
---------------------------------------
-  Allwinner F1C100s Bootloader
-  Jan 29 2026 21:17:34    GCC 10.3.1
---------------------------------------
-Image size: 1295276
-Copy nor flash 0x0000a000 to ddr ram 0x80000000 ... OK
+------------------------------------------------
+  Allwinner F Series (SUNIV) Bootloader v1.0.0
+  Sep 21 2026 16:05:48       GCC 14.3.1
+------------------------------------------------
+Flash partition table: priority 2, 5 entries
+Boot logo: 320x180 at (80,310) on 480x800
+Image size: 831264
+Copy nor flash 0x00100000 to ddr ram 0x0x80000000 ... OK
 Starting Images..
-
  \ | /
 - RT -     Thread Operating System
- / | \     5.0.2 build Nov 22 2024 21:41:26
- 2006 - 2022 Copyright by RT-Thread team
-lwIP-2.0.3 initialized!
-[I/SFUD] Found a Winbond flash chip. Size is 16777216 bytes.
-[I/SFUD] norflash flash device initialized successfully.
-[I/SFUD] Probe SPI flash norflash by SPI device spi00 success.
-[I/FAL] RT-Thread Flash Abstraction Layer initialize success.
-[Flash] EasyFlash V4.1.0 is initialize success.
-[Flash] You can get the latest version on https://github.com/armink/EasyFlash .
-[I/sal.skt] Socket Abstraction Layer initialize success.
-[I/FAL] The FAL block device (filesystem) created successfully
-RT-Thread WiFi Host Drivers (WHD)
-You can get the latest version on https://github.com/Evlers/rt-thread_wifi-host-driver
-WLAN MAC Address : C0:AE:FD:00:10:4B
-WLAN Firmware    : wl0: Jul 31 2023 06:07:24 version 13.10.271.305 (f2b5c53 CY) FWID 01-e6b954e
-WLAN CLM         : API: 18.2 Data: 9.10.0 Compiler: 1.36.1 ClmImport: 1.34.1 Creation: 2022-08-16 03:35:21
-WHD VERSION      : 3.1.0.23284 : v3.1.0 : GCC 10.3 : 2024-03-21 22:57:11 +0800
-[I/WLAN.dev] wlan init success
-[I/WLAN.lwip] eth device init ok name:w0
-[I/WLAN.dev] wlan init success
-[I/WLAN.lwip] eth device init ok name:w1
+ / | \     5.3.0 build Sep 21 2026 14:34:08
+ 2006 - 2024 Copyright by RT-Thread team
+lwIP-2.1.2 initialized!
+[4] I/SFUD: Found a Winbond flash chip. Size is 16777216 bytes.
+[10] I/SFUD: norflash0 flash device initialized successfully.
+[16] I/SFUD: Probe SPI flash norflash0 by SPI device spiflash success.
+[23] I/sal.skt: Socket Abstraction Layer initialize success.
+[1232] I/transport: Features supported are:
+[1234] I/transport:        - WLAN over SPI
+[1239] I/transport:        - HCI over SPI
+[1243] I/transport:        - BLE only
+[1247] I/transport: Chip is: ESP32c6
+[1251] I/vhci.dev: Host BT Support: Enabled
+[1256] I/vhci.dev: BT Transport Type: vhci devices
+[2351] I/WLAN.dev: wlan init success
+[2371] I/WLAN.lwip: eth device init ok name:w0
+[2373] I/WLAN.dev: wlan init success
+[2384] I/WLAN.lwip: eth device init ok name:w1
 msh />
 ```
