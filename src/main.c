@@ -10,22 +10,17 @@
 #include <kservice.h>
 #include <compiler.h>
 #include "board.h"
-#include "sys-uart.h"
-#include "sys-cache.h"
-#include "sys-mmu.h"
-#include "sys-display.h"
-#include "io.h"
+#include "hal_cache.h"
+#include "hal_display.h"
+#include "hal_mmu.h"
+#include "hal_platform.h"
+#include "hal_watchdog.h"
 #include "sunxi_image.h"
 #include "shared_data.h"
 #include "image.h"
 #include "flash_partition.h"
 
 #define FEL_REQUEST_MAGIC        0xAA55AA55U
-#define SUNIV_WDOG_BASE          0x01C20CA0U
-#define SUNIV_WDOG_CTRL          (SUNIV_WDOG_BASE + 0x10U)
-#define SUNIV_WDOG_CFG           (SUNIV_WDOG_BASE + 0x14U)
-#define SUNIV_WDOG_MODE          (SUNIV_WDOG_BASE + 0x18U)
-#define SUNIV_WDOG_RESTART_KEY   ((0x0A57U << 1) | 1U)
 
 void show_banner (void)
 {
@@ -72,23 +67,34 @@ static void jump_to_image(uint32_t run_addr)
 static void request_fel_reboot(void)
 {
     kprintf("Resetting into FEL mode\r\n");
-    sys_uart_wait_tx_done();
+    (void)hal_uart_wait_tx_done(hal_platform_console());
 
     /* The reset preserves the SRAM request. The next Bootloader entry handles
      * it before touching clocks or peripherals, then enters the BROM FEL code. */
     shared_data.return_to_fel = FEL_REQUEST_MAGIC;
-    write32(SUNIV_WDOG_CFG, 1U);
-    write32(SUNIV_WDOG_MODE, 0U);
-    write32(SUNIV_WDOG_MODE, 1U);
-    write32(SUNIV_WDOG_CTRL, SUNIV_WDOG_RESTART_KEY);
-
-    while (1)
-    {
-    }
+    hal_watchdog_restart();
 }
 
 int main(void)
 {
+    static const struct hal_mmu_region mmu_regions[] = {
+        { 0x00000000U, 0x00000000U, 0x80000000U, 0U },
+        { 0x80000000U, 0x80000000U, 0x80000000U, 0U },
+#if defined(CONFIG_BOOT_SOC_F1C200S)
+        { 0x80000000U, 0x80000000U, 64U * 1024U * 1024U, 3U },
+#else
+        { 0x80000000U, 0x80000000U, 32U * 1024U * 1024U, 3U },
+#endif
+    };
+    const struct hal_mmu_config mmu = {
+#if defined(CONFIG_BOOT_SOC_F1C200S)
+        0x83FF0000U,
+#else
+        0x81FF0000U,
+#endif
+        mmu_regions,
+        sizeof(mmu_regions) / sizeof(mmu_regions[0]),
+    };
     struct flash_partition_table partition_table;
     const struct flash_partition *application;
 #ifdef CONFIG_BOOT_USING_LOGO
@@ -99,9 +105,11 @@ int main(void)
     board_init();
     show_banner();
 
-    sys_mmu_init();
+    if (hal_mmu_init(&mmu) != HAL_OK)
+        request_fel_reboot();
 
-    nor_flash_init();
+    if (nor_flash_init() != HAL_OK)
+        request_fel_reboot();
     if (flash_partition_table_load(&partition_table))
     {
         nor_flash_exit();
@@ -112,7 +120,7 @@ int main(void)
     logo = flash_partition_find_subtype(
         &partition_table, FLASH_LAYOUT_SUBTYPE_LOGO);
     if (logo != NULL)
-        sys_display_show_boot_logo(logo->offset, logo->size);
+        hal_display_show_boot_logo(logo->offset, logo->size);
 #endif
 
     application = flash_partition_find_bootable_app(&partition_table);
@@ -131,8 +139,8 @@ int main(void)
     }
     nor_flash_exit();
 
-    sys_cpu_dcache_clean((void *)application->load_address, image_size);
-    sys_cpu_icache_invalidate((void *)application->load_address, image_size);
+    hal_cpu_dcache_clean((void *)application->load_address, image_size);
+    hal_cpu_icache_invalidate((void *)application->load_address, image_size);
 
     /* jump to image */
     kprintf("Starting Images..\r\n");

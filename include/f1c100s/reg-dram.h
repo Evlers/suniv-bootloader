@@ -1,3 +1,10 @@
+/*
+ * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSES/xboot-MIT.txt for the complete license notice.
+ */
+
 #ifndef __F1C100S_REG_DRAM_H__
 #define __F1C100S_REG_DRAM_H__
 

@@ -9,6 +9,8 @@
 #ifndef _SHARED_DATA_H_
 #define _SHARED_DATA_H_
 
+#include <stdint.h>
+
 struct shared_data
 {
     struct
@@ -21,6 +23,7 @@ struct shared_data
         uint32_t cr;
     } fel_stash;                /* save the context of the fel */
     uint32_t return_to_fel;     /* write AA55AA55 bootloader will enters FEL mode */
+    uint32_t dram_size_cache;   /* tagged DRAM size retained across warm starts */
 };
 
 extern struct shared_data shared_data;

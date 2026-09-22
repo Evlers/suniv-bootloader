@@ -1,10 +1,13 @@
 /*
- * sys-dram.c
+ * hal-dram.c
  *
  * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>
+ * Modifications Copyright (c) 2026 Evlers
  * Official site: http://xboot.org
  * Mobile phone: +86-18665388956
  * QQ: 8192542
+ *
+ * SPDX-License-Identifier: MIT
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -29,9 +32,9 @@
 #include <stdint.h>
 #include <reg-ccu.h>
 #include <reg-dram.h>
-#include <io.h>
+#include "hal_dram.h"
+#include "hal_mmio.h"
 
-#define PLL_DDR_CLK         (156000000)
 #define SDR_T_CAS           (0x2)
 #define SDR_T_RAS           (0x8)
 #define SDR_T_RCD           (0x3)
@@ -46,13 +49,6 @@
 #define SDR_T_RRD           (0x2)
 #define SDR_T_XP            (0x0)
 
-enum dram_type_t
-{
-    DRAM_TYPE_SDR   = 0,
-    DRAM_TYPE_DDR   = 1,
-    DRAM_TYPE_MDDR  = 2,
-};
-
 struct dram_para_t
 {
     uint32_t base;              /* dram base address */
@@ -61,12 +57,13 @@ struct dram_para_t
     uint32_t access_mode;       /* 0: interleave mode 1: sequence mode */
     uint32_t cs_num;            /* dram chip count  1: one chip  2: two chip */
     uint32_t ddr8_remap;        /* for 8bits data width DDR 0: normal  1: 8bits */
-    enum dram_type_t sdr_ddr;
+    enum hal_dram_type sdr_ddr;
     uint32_t bwidth;            /* dram bus width */
-    uint32_t col_width;     /* column address width */
-    uint32_t row_width;     /* row address width */
-    uint32_t bank_size;     /* dram bank count */
+    uint32_t col_width;         /* column address width */
+    uint32_t row_width;         /* row address width */
+    uint32_t bank_size;         /* dram bank count */
     uint32_t cas;               /* dram cas */
+    uint32_t timeout_cycles;
 };
 
 static inline void sdelay(int loops)
@@ -80,12 +77,12 @@ static void dram_delay(int ms)
     sdelay(ms * 2 * 1000);
 }
 
-static int dram_initial(void)
+static int dram_initial(uint32_t timeout_cycles)
 {
-    unsigned int time = 0xffffff;
+    uint32_t time = timeout_cycles;
 
-    write32(F1C100S_DRAM_BASE + DRAM_SCTLR, read32(F1C100S_DRAM_BASE + DRAM_SCTLR) | 0x1);
-    while((read32(F1C100S_DRAM_BASE + DRAM_SCTLR) & 0x1) && time--)
+    hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCTLR, hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR) | 0x1);
+    while((hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR) & 0x1) && time--)
     {
         if(time == 0)
             return 0;
@@ -93,12 +90,12 @@ static int dram_initial(void)
     return 1;
 }
 
-static int dram_delay_scan(void)
+static int dram_delay_scan(uint32_t timeout_cycles)
 {
-    unsigned int time = 0xffffff;
+    uint32_t time = timeout_cycles;
 
-    write32(F1C100S_DRAM_BASE + DRAM_DDLYR, read32(F1C100S_DRAM_BASE + DRAM_DDLYR) | 0x1);
-    while((read32(F1C100S_DRAM_BASE + DRAM_DDLYR) & 0x1) && time--)
+    hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_DDLYR, hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DDLYR) | 0x1);
+    while((hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DDLYR) & 0x1) && time--)
     {
         if(time == 0)
             return 0;
@@ -112,7 +109,7 @@ static void dram_set_autofresh_cycle(uint32_t clk)
     uint32_t row = 0;
     uint32_t temp = 0;
 
-    row = read32(F1C100S_DRAM_BASE + DRAM_SCONR);
+    row = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCONR);
     row &= 0x1e0;
     row >>= 0x5;
 
@@ -148,7 +145,7 @@ static void dram_set_autofresh_cycle(uint32_t clk)
             val = (clk * 499) >> 5;
         }
     }
-    write32(F1C100S_DRAM_BASE + DRAM_SREFR, val);
+    hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SREFR, val);
 }
 
 static int dram_para_setup(struct dram_para_t * para)
@@ -165,9 +162,9 @@ static int dram_para_setup(struct dram_para_t * para)
         (para->access_mode << 15) |
         (para->sdr_ddr << 16);
 
-    write32(F1C100S_DRAM_BASE + DRAM_SCONR, val);
-    write32(F1C100S_DRAM_BASE + DRAM_SCTLR, read32(F1C100S_DRAM_BASE + DRAM_SCTLR) | (0x1 << 19));
-    return dram_initial();
+    hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCONR, val);
+    hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCTLR, hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR) | (0x1 << 19));
+    return dram_initial(para->timeout_cycles);
 }
 
 static uint32_t dram_check_delay(uint32_t bwidth)
@@ -181,13 +178,13 @@ static uint32_t dram_check_delay(uint32_t bwidth)
     for(i = 0; i < dsize; i++)
     {
         if(i == 0)
-            dflag = read32(F1C100S_DRAM_BASE + DRAM_DRPTR0);
+            dflag = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DRPTR0);
         else if(i == 1)
-            dflag = read32(F1C100S_DRAM_BASE + DRAM_DRPTR1);
+            dflag = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DRPTR1);
         else if(i == 2)
-            dflag = read32(F1C100S_DRAM_BASE + DRAM_DRPTR2);
+            dflag = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DRPTR2);
         else if(i == 3)
-            dflag = read32(F1C100S_DRAM_BASE + DRAM_DRPTR3);
+            dflag = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DRPTR3);
 
         for(j = 0; j < 32; j++)
         {
@@ -199,30 +196,30 @@ static uint32_t dram_check_delay(uint32_t bwidth)
     return num;
 }
 
-static int sdr_readpipe_scan(void)
+static int sdr_readpipe_scan(uint32_t base)
 {
     uint32_t k = 0;
 
     for(k = 0; k < 32; k++)
     {
-        write32(0x80000000 + 4 * k, k);
+        hal_mmio_write32(base + 4U * k, k);
     }
     for(k = 0; k < 32; k++)
     {
-        if(read32(0x80000000 + 4 * k) != k)
+        if(hal_mmio_read32(base + 4U * k) != k)
             return 0;
     }
     return 1;
 }
 
-static uint32_t sdr_readpipe_select(void)
+static uint32_t sdr_readpipe_select(uint32_t base)
 {
     uint32_t value = 0;
     uint32_t i = 0;
     for(i = 0; i < 8; i++)
     {
-        write32(F1C100S_DRAM_BASE + DRAM_SCTLR, (read32(F1C100S_DRAM_BASE + DRAM_SCTLR) & (~(0x7 << 6))) | (i << 6));
-        if(sdr_readpipe_scan())
+        hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCTLR, (hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR) & (~(0x7 << 6))) | (i << 6));
+        if(sdr_readpipe_scan(base))
         {
             value = i;
             return value;
@@ -239,24 +236,24 @@ static uint32_t dram_check_type(struct dram_para_t * para)
 
     for(i = 0; i < 8; i++)
     {
-        val = read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
+        val = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
         val &= ~(0x7 << 6);
         val |= (i << 6);
-        write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
+        hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
 
-        dram_delay_scan();
-        if(read32(F1C100S_DRAM_BASE + DRAM_DDLYR) & 0x30)
+        dram_delay_scan(para->timeout_cycles);
+        if(hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DDLYR) & 0x30)
             times++;
     }
 
     if(times == 8)
     {
-        para->sdr_ddr = DRAM_TYPE_SDR;
+        para->sdr_ddr = HAL_DRAM_SDR;
         return 0;
     }
     else
     {
-        para->sdr_ddr = DRAM_TYPE_DDR;
+        para->sdr_ddr = HAL_DRAM_DDR;
         return 1;
     }
 }
@@ -267,18 +264,18 @@ static uint32_t dram_scan_readpipe(struct dram_para_t * para)
     uint32_t val = 0;
     uint32_t readpipe[8];
 
-    if(para->sdr_ddr == DRAM_TYPE_DDR)
+    if(para->sdr_ddr == HAL_DRAM_DDR)
     {
         for(i = 0; i < 8; i++)
         {
-            val = read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
+            val = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
             val &= ~(0x7 << 6);
             val |= (i << 6);
-            write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
-            dram_delay_scan();
+            hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
+            dram_delay_scan(para->timeout_cycles);
             readpipe[i] = 0;
-            if((((read32(F1C100S_DRAM_BASE + DRAM_DDLYR) >> 4) & 0x3) == 0x0) &&
-                (((read32(F1C100S_DRAM_BASE + DRAM_DDLYR) >> 4) & 0x1) == 0x0))
+            if((((hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DDLYR) >> 4) & 0x3) == 0x0) &&
+                (((hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_DDLYR) >> 4) & 0x1) == 0x0))
             {
                 readpipe[i] = dram_check_delay(para->bwidth);
             }
@@ -288,23 +285,23 @@ static uint32_t dram_scan_readpipe(struct dram_para_t * para)
                 rp_best = i;
             }
         }
-        val = read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
+        val = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
         val &= ~(0x7 << 6);
         val |= (rp_best << 6);
-        write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
-        dram_delay_scan();
+        hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
+        dram_delay_scan(para->timeout_cycles);
     }
     else
     {
-        val = read32(F1C100S_DRAM_BASE + DRAM_SCONR);
+        val = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCONR);
         val &= (~(0x1 << 16));
         val &= (~(0x3 << 13));
-        write32(F1C100S_DRAM_BASE + DRAM_SCONR, val);
-        rp_best = sdr_readpipe_select();
-        val = read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
+        hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCONR, val);
+        rp_best = sdr_readpipe_select(para->base);
+        val = hal_mmio_read32(F1C100S_DRAM_BASE + DRAM_SCTLR);
         val &= ~(0x7 << 6);
         val |= (rp_best << 6);
-        write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
+        hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_SCTLR, val);
     }
     return 0;
 }
@@ -323,12 +320,12 @@ static uint32_t dram_get_dram_size(struct dram_para_t * para)
     dram_scan_readpipe(para);
     for(i = 0; i < 32; i++)
     {
-        *((uint32_t *)(0x80000200 + i)) = 0x11111111;
-        *((uint32_t *)(0x80000600 + i)) = 0x22222222;
+        hal_mmio_write32(para->base + 0x200U + i * 4U, 0x11111111U);
+        hal_mmio_write32(para->base + 0x600U + i * 4U, 0x22222222U);
     }
     for(i = 0; i < 32; i++)
     {
-        val1 = *((uint32_t *)(0x80000200 + i));
+        val1 = hal_mmio_read32(para->base + 0x200U + i * 4U);
         if(val1 == 0x22222222)
             count++;
     }
@@ -346,22 +343,22 @@ static uint32_t dram_get_dram_size(struct dram_para_t * para)
     dram_para_setup(para);
     if(colflag == 10)
     {
-        addr1 = 0x80400000;
-        addr2 = 0x80c00000;
+        addr1 = para->base + 0x00400000U;
+        addr2 = para->base + 0x00C00000U;
     }
     else
     {
-        addr1 = 0x80200000;
-        addr2 = 0x80600000;
+        addr1 = para->base + 0x00200000U;
+        addr2 = para->base + 0x00600000U;
     }
     for(i = 0; i < 32; i++)
     {
-        *((uint32_t *)(addr1 + i)) = 0x33333333;
-        *((uint32_t *)(addr2 + i)) = 0x44444444;
+        hal_mmio_write32(addr1 + i * 4U, 0x33333333U);
+        hal_mmio_write32(addr2 + i * 4U, 0x44444444U);
     }
     for(i = 0; i < 32; i++)
     {
-        val1 = *((uint32_t *)(addr1 + i));
+        val1 = hal_mmio_read32(addr1 + i * 4U);
         if(val1 == 0x44444444)
         {
             count++;
@@ -401,19 +398,19 @@ static int dram_init(struct dram_para_t * para)
     uint32_t val = 0;
     uint32_t i;
 
-    write32(0x01c20800 + 0x24, read32(0x01c20800 + 0x24) | (0x7 << 12));
+    hal_mmio_write32(0x01c20800 + 0x24, hal_mmio_read32(0x01c20800 + 0x24) | (0x7 << 12));
     dram_delay(5);
     if(((para->cas) >> 3) & 0x1)
     {
-        write32(0x01c20800 + 0x2c4, read32(0x01c20800 + 0x2c4) | (0x1 << 23) | (0x20 << 17));
+        hal_mmio_write32(0x01c20800 + 0x2c4, hal_mmio_read32(0x01c20800 + 0x2c4) | (0x1 << 23) | (0x20 << 17));
     }
     if((para->clk >= 144) && (para->clk <= 180))
     {
-        write32(0x01c20800 + 0x2c0, 0xaaa);
+        hal_mmio_write32(0x01c20800 + 0x2c0, 0xaaa);
     }
     if(para->clk >= 180)
     {
-        write32(0x01c20800 + 0x2c0, 0xfff);
+        hal_mmio_write32(0x01c20800 + 0x2c0, 0xfff);
     }
     if((para->clk) <= 96)
     {
@@ -426,48 +423,53 @@ static int dram_init(struct dram_para_t * para)
 
     if(para->cas & (0x1 << 4))
     {
-        write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xd1303333);
+        hal_mmio_write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xd1303333);
     }
     else if(para->cas & (0x1 << 5))
     {
-        write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xcce06666);
+        hal_mmio_write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xcce06666);
     }
     else if(para->cas & (0x1 << 6))
     {
-        write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xc8909999);
+        hal_mmio_write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xc8909999);
     }
     else if(para->cas & (0x1 << 7))
     {
-        write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xc440cccc);
+        hal_mmio_write32(F1C100S_CCU_BASE + CCU_PLL_DDR0_PAT, 0xc440cccc);
     }
     if(para->cas & (0xf << 4))
     {
         val |= 0x1 << 24;
     }
-    write32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL, val);
-    write32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL, read32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL) | (0x1 << 20));
-    while((read32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL) & (1 << 28)) == 0);
+    hal_mmio_write32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL, val);
+    hal_mmio_write32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL, hal_mmio_read32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL) | (0x1 << 20));
+    i = para->timeout_cycles;
+    while((hal_mmio_read32(F1C100S_CCU_BASE + CCU_PLL_DDR_CTRL) & (1U << 28)) == 0U)
+    {
+        if (i-- == 0U)
+            return 0;
+    }
     dram_delay(5);
-    write32(F1C100S_CCU_BASE + CCU_BUS_CLK_GATE0, read32(F1C100S_CCU_BASE + CCU_BUS_CLK_GATE0) | (0x1 << 14));
-    write32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0, read32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0) & ~(0x1 << 14));
+    hal_mmio_write32(F1C100S_CCU_BASE + CCU_BUS_CLK_GATE0, hal_mmio_read32(F1C100S_CCU_BASE + CCU_BUS_CLK_GATE0) | (0x1 << 14));
+    hal_mmio_write32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0, hal_mmio_read32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0) & ~(0x1 << 14));
     for(i = 0; i < 10; i++)
         continue;
-    write32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0, read32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0) | (0x1 << 14));
+    hal_mmio_write32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0, hal_mmio_read32(F1C100S_CCU_BASE + CCU_BUS_SOFT_RST0) | (0x1 << 14));
 
-    val = read32(0x01c20800 + 0x2c4);
-    (para->sdr_ddr == DRAM_TYPE_DDR) ? (val |= (0x1 << 16)) : (val &= ~(0x1 << 16));
-    write32(0x01c20800 + 0x2c4, val);
+    val = hal_mmio_read32(0x01c20800 + 0x2c4);
+    (para->sdr_ddr == HAL_DRAM_DDR) ? (val |= (0x1 << 16)) : (val &= ~(0x1 << 16));
+    hal_mmio_write32(0x01c20800 + 0x2c4, val);
 
     val = (SDR_T_CAS << 0) | (SDR_T_RAS << 3) | (SDR_T_RCD << 7) | (SDR_T_RP << 10) | (SDR_T_WR << 13) | (SDR_T_RFC << 15) | (SDR_T_XSR << 19) | (SDR_T_RC << 28);
-    write32(F1C100S_DRAM_BASE + DRAM_STMG0R, val);
+    hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_STMG0R, val);
     val = (SDR_T_INIT << 0) | (SDR_T_INIT_REF << 16) | (SDR_T_WTR << 20) | (SDR_T_RRD << 22) | (SDR_T_XP << 25);
-    write32(F1C100S_DRAM_BASE + DRAM_STMG1R, val);
+    hal_mmio_write32(F1C100S_DRAM_BASE + DRAM_STMG1R, val);
     dram_para_setup(para);
     dram_check_type(para);
 
-    val = read32(0x01c20800 + 0x2c4);
-    (para->sdr_ddr == DRAM_TYPE_DDR) ? (val |= (0x1 << 16)) : (val &= ~(0x1 << 16));
-    write32(0x01c20800 + 0x2c4, val);
+    val = hal_mmio_read32(0x01c20800 + 0x2c4);
+    (para->sdr_ddr == HAL_DRAM_DDR) ? (val |= (0x1 << 16)) : (val &= ~(0x1 << 16));
+    hal_mmio_write32(0x01c20800 + 0x2c4, val);
 
     dram_set_autofresh_cycle(para->clk * 1000000);
     dram_scan_readpipe(para);
@@ -475,37 +477,67 @@ static int dram_init(struct dram_para_t * para)
 
     for(i = 0; i < 128; i++)
     {
-        *((volatile uint32_t *)(para->base + 4 * i)) = para->base + 4 * i;
+        hal_mmio_write32(para->base + 4U * i, para->base + 4U * i);
     }
 
     for(i = 0; i < 128; i++)
     {
-        if(*((volatile uint32_t *)(para->base + 4 * i)) != (para->base + 4 * i))
+        if(hal_mmio_read32(para->base + 4U * i) != para->base + 4U * i)
             return 0;
     }
     return 1;
 }
 
-void sys_dram_init(void)
+int hal_dram_init(const struct hal_dram_config *config,
+                  uint32_t *detected_size_mb)
 {
     struct dram_para_t para;
-    uint32_t * dsz = (void *)0x0000005c;
+    uint32_t cached_size;
 
-    para.base = 0x80000000;
-    para.size = 32;
-    para.clk = PLL_DDR_CLK / 1000000;
-    para.access_mode = 1;
-    para.cs_num = 1;
-    para.ddr8_remap = 0;
-    para.sdr_ddr = DRAM_TYPE_DDR;
-    para.bwidth = 16;
-    para.col_width = 10;
-    para.row_width = 13;
-    para.bank_size = 4;
-    para.cas = 0x3;
+    if (config == NULL || config->base == 0U ||
+        config->base > UINT32_MAX - 0x01000000U ||
+        config->clock_hz == 0U || config->clock_hz % 1000000U != 0U ||
+        (config->bus_width != 8U && config->bus_width != 16U &&
+         config->bus_width != 32U) ||
+        (config->banks != 4U && config->banks != 8U) ||
+        config->chip_selects == 0U || config->chip_selects > 2U ||
+        config->timeout_cycles == 0U || config->type > HAL_DRAM_MDDR ||
+        (config->size_cache != NULL &&
+         ((uintptr_t)config->size_cache & (sizeof(uint32_t) - 1U)) != 0U))
+        return HAL_INVALID;
 
-    if((dsz[0] >> 24) == 'X')
-        return;
+    para.base = config->base;
+    para.size = config->expected_size_mb;
+    para.clk = config->clock_hz / 1000000U;
+    para.access_mode = config->access_mode;
+    para.cs_num = config->chip_selects;
+    para.ddr8_remap = config->ddr8_remap;
+    para.sdr_ddr = (enum hal_dram_type)config->type;
+    para.bwidth = config->bus_width;
+    para.col_width = config->column_width;
+    para.row_width = config->row_width;
+    para.bank_size = config->banks;
+    para.cas = config->cas;
+    para.timeout_cycles = config->timeout_cycles;
+
+    if (config->size_cache != NULL)
+    {
+        cached_size = *config->size_cache;
+        if ((cached_size & ~DRAM_SIZE_CACHE_MASK) == DRAM_SIZE_CACHE_TAG)
+        {
+            if (detected_size_mb)
+                *detected_size_mb = cached_size & DRAM_SIZE_CACHE_MASK;
+            return HAL_OK;
+        }
+    }
     if(dram_init(&para))
-        dsz[0] = (((uint32_t)'X') << 24) | (para.size << 0);
+    {
+        if (config->size_cache != NULL)
+            *config->size_cache = DRAM_SIZE_CACHE_TAG |
+                                  (para.size & DRAM_SIZE_CACHE_MASK);
+        if (detected_size_mb)
+            *detected_size_mb = para.size;
+        return HAL_OK;
+    }
+    return HAL_ERROR;
 }

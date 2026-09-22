@@ -143,7 +143,8 @@ static int partition_table_read_copy(uint32_t address,
     uint32_t table_size;
     uint32_t index;
 
-    nor_flash_read(address, header, sizeof(header));
+    if (nor_flash_read(address, header, sizeof(header)) != 0)
+        return -1;
     if (read_le32(header) != FLASH_LAYOUT_TABLE_MAGIC ||
         read_le16(header + 4U) != FLASH_LAYOUT_TABLE_VERSION ||
         read_le16(header + 6U) != FLASH_LAYOUT_TABLE_HEADER_SIZE ||
@@ -174,9 +175,10 @@ static int partition_table_read_copy(uint32_t address,
         struct flash_partition *entry = &table->entries[index];
         uint32_t reserved;
 
-        nor_flash_read(address + FLASH_LAYOUT_TABLE_HEADER_SIZE +
-                       index * FLASH_LAYOUT_TABLE_ENTRY_SIZE,
-                       raw_entry, sizeof(raw_entry));
+        if (nor_flash_read(address + FLASH_LAYOUT_TABLE_HEADER_SIZE +
+                           index * FLASH_LAYOUT_TABLE_ENTRY_SIZE,
+                           raw_entry, sizeof(raw_entry)) != 0)
+            return -1;
         calculated_crc = crc32_update(calculated_crc, raw_entry, sizeof(raw_entry));
         if (!partition_name_valid(raw_entry))
             return -1;

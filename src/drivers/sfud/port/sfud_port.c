@@ -30,7 +30,7 @@
 #include <stdarg.h>
 #include "kstdio.h"
 #include "kservice.h"
-#include "sys-spi.h"
+#include "hal_platform.h"
 
 static char log_buf[256];
 
@@ -41,14 +41,18 @@ void sfud_log_debug(const char *file, const long line, const char *format, ...);
  */
 static sfud_err spi_write_read(const sfud_spi *spi, const uint8_t *write_buf, size_t write_size, uint8_t *read_buf, size_t read_size)
 {
-    sys_spi_select();
+    struct hal_spi *boot_spi = hal_platform_boot_spi();
 
-    if (sys_spi_write_then_read((void *)write_buf, write_size, (void *)read_buf, read_size) != 0) {
-        sys_spi_deselect();
+    if (hal_spi_select(boot_spi) != HAL_OK)
+        return SFUD_ERR_WRITE;
+
+    if (hal_spi_transfer(boot_spi, write_buf, write_size,
+                         read_buf, read_size) != HAL_OK) {
+        hal_spi_deselect(boot_spi);
         return SFUD_ERR_WRITE;
     }
     
-    sys_spi_deselect();
+    hal_spi_deselect(boot_spi);
 
     return SFUD_SUCCESS;
 }

@@ -1,19 +1,24 @@
 /*
- * Copyright (c) 2026 Evlers
+ * hal-display.c
  *
- * Change Logs:
- * Date           Author       Notes
- * 2026-08-08     Evlers       first implementation
+ * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>
+ * Modifications Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * The SUNIV DEBE/TCON initialization is derived from the xboot F1C100S
+ * framebuffer driver. Display configuration and image handling are local
+ * modifications. See LICENSES/xboot-MIT.txt for the upstream license notice.
  */
 
 #include <stddef.h>
 #include <stdint.h>
 #include <kservice.h>
-#include <io.h>
-#include "sys-cache.h"
-#include "sys-display.h"
-#include "sys-gpio.h"
-#include "sys-panel.h"
+#include "hal_cache.h"
+#include "hal_display.h"
+#include "hal_gpio.h"
+#include "hal_mmio.h"
+#include "hal_panel.h"
 #include "image.h"
 #include "boot_display_board.h"
 
@@ -77,18 +82,17 @@ static uint32_t read_le32(const uint8_t *data)
            ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
 }
 
-static void display_config_gpio_range(enum gpio_port port,
-                                      enum gpio_pin first,
-                                      enum gpio_pin last,
+static void display_config_gpio_range(uint8_t port,
+                                      uint8_t first,
+                                      uint8_t last,
                                       uint8_t function)
 {
-    enum gpio_pin pin;
+    struct hal_gpio_pin config = HAL_GPIO_PIN(
+        port, first, function, HAL_GPIO_PULL_NONE, BOOT_LCD_RGB_DRIVE);
 
-    for (pin = first; pin <= last; pin++)
+    for (config.pin = first; config.pin <= last; config.pin++)
     {
-        sys_gpio_func_sel(port, pin, function);
-        sys_gpio_set_pull(port, pin, 0);
-        sys_gpio_set_drive(port, pin, BOOT_LCD_RGB_DRIVE);
+        (void)hal_gpio_configure(&config);
     }
 }
 
@@ -119,18 +123,18 @@ static void display_config_clocks(void)
 {
     uint32_t value;
 
-    value = read32(CCU_BUS_GATE1) | (1U << 14) | (1U << 12) | (1U << 4);
-    write32(CCU_BUS_GATE1, value);
-    write32(CCU_DRAM_GATE, read32(CCU_DRAM_GATE) | (1U << 26) | (1U << 24));
+    value = hal_mmio_read32(CCU_BUS_GATE1) | (1U << 14) | (1U << 12) | (1U << 4);
+    hal_mmio_write32(CCU_BUS_GATE1, value);
+    hal_mmio_write32(CCU_DRAM_GATE, hal_mmio_read32(CCU_DRAM_GATE) | (1U << 26) | (1U << 24));
 
-    value = read32(CCU_BUS_RESET1) & ~((1U << 14) | (1U << 12) | (1U << 4));
-    write32(CCU_BUS_RESET1, value);
+    value = hal_mmio_read32(CCU_BUS_RESET1) & ~((1U << 14) | (1U << 12) | (1U << 4));
+    hal_mmio_write32(CCU_BUS_RESET1, value);
     value |= (1U << 14) | (1U << 12) | (1U << 4);
-    write32(CCU_BUS_RESET1, value);
+    hal_mmio_write32(CCU_BUS_RESET1, value);
 
-    write32(CCU_DEBE_CLK, (1U << 31) | (2U << 24));
-    write32(CCU_DEFE_CLK, (1U << 31) | (2U << 24));
-    write32(CCU_TCON_CLK, read32(CCU_TCON_CLK) | (1U << 31));
+    hal_mmio_write32(CCU_DEBE_CLK, (1U << 31) | (2U << 24));
+    hal_mmio_write32(CCU_DEFE_CLK, (1U << 31) | (2U << 24));
+    hal_mmio_write32(CCU_TCON_CLK, hal_mmio_read32(CCU_TCON_CLK) | (1U << 31));
 }
 
 static void display_config_debe(void)
@@ -140,18 +144,18 @@ static void display_config_debe(void)
                     (CONFIG_BOOT_LCD_WIDTH - 1U);
 
     for (offset = 0x800U; offset < 0x1000U; offset += 4U)
-        write32(DEBE_BASE + offset, 0);
-    write32(DEBE_BASE + 0x800U, 1U);
-    write32(DEBE_BASE + 0x804U, 0);
-    write32(DEBE_BASE + 0x808U, size);
-    write32(DEBE_BASE + 0x810U, size);
-    write32(DEBE_BASE + 0x820U, 0);
-    write32(DEBE_BASE + 0x840U, CONFIG_BOOT_LCD_WIDTH * 16U);
-    write32(DEBE_BASE + 0x850U, ((uint32_t)CONFIG_BOOT_FRAMEBUFFER_ADDR) << 3);
-    write32(DEBE_BASE + 0x890U, 0);
-    write32(DEBE_BASE + 0x8A0U, (0x05U << 8) | (BOOT_FB_RGB_ORDER << 2));
-    write32(DEBE_BASE + 0x870U, 1U);
-    write32(DEBE_BASE + 0x800U, 1U | (1U << 1) | (1U << 8));
+        hal_mmio_write32(DEBE_BASE + offset, 0);
+    hal_mmio_write32(DEBE_BASE + 0x800U, 1U);
+    hal_mmio_write32(DEBE_BASE + 0x804U, 0);
+    hal_mmio_write32(DEBE_BASE + 0x808U, size);
+    hal_mmio_write32(DEBE_BASE + 0x810U, size);
+    hal_mmio_write32(DEBE_BASE + 0x820U, 0);
+    hal_mmio_write32(DEBE_BASE + 0x840U, CONFIG_BOOT_LCD_WIDTH * 16U);
+    hal_mmio_write32(DEBE_BASE + 0x850U, ((uint32_t)CONFIG_BOOT_FRAMEBUFFER_ADDR) << 3);
+    hal_mmio_write32(DEBE_BASE + 0x890U, 0);
+    hal_mmio_write32(DEBE_BASE + 0x8A0U, (0x05U << 8) | (BOOT_FB_RGB_ORDER << 2));
+    hal_mmio_write32(DEBE_BASE + 0x870U, 1U);
+    hal_mmio_write32(DEBE_BASE + 0x800U, 1U | (1U << 1) | (1U << 8));
 }
 
 static void display_config_tcon(void)
@@ -160,35 +164,35 @@ static void display_config_tcon(void)
     uint32_t back_porch;
     uint32_t total;
 
-    write32(TCON_BASE + 0x00U, 0);
-    write32(TCON_BASE + 0x04U, 0);
+    hal_mmio_write32(TCON_BASE + 0x00U, 0);
+    hal_mmio_write32(TCON_BASE + 0x04U, 0);
     value = CONFIG_BOOT_LCD_VSYNC_FRONT_PORCH + CONFIG_BOOT_LCD_VSYNC_BACK_PORCH +
             CONFIG_BOOT_LCD_VSYNC_PULSE_WIDTH;
-    write32(TCON_BASE + 0x40U, (1U << 31) | ((value & 0x1FU) << 4));
+    hal_mmio_write32(TCON_BASE + 0x40U, (1U << 31) | ((value & 0x1FU) << 4));
     value = CONFIG_BOOT_VIDEO_PLL_FREQ / CONFIG_BOOT_LCD_PIXEL_CLOCK_HZ;
-    write32(TCON_BASE + 0x44U, (0xFU << 28) | value);
-    write32(TCON_BASE + 0x48U, ((CONFIG_BOOT_LCD_WIDTH - 1U) << 16) |
+    hal_mmio_write32(TCON_BASE + 0x44U, (0xFU << 28) | value);
+    hal_mmio_write32(TCON_BASE + 0x48U, ((CONFIG_BOOT_LCD_WIDTH - 1U) << 16) |
                               (CONFIG_BOOT_LCD_HEIGHT - 1U));
     back_porch = CONFIG_BOOT_LCD_HSYNC_PULSE_WIDTH + CONFIG_BOOT_LCD_HSYNC_BACK_PORCH;
     total = CONFIG_BOOT_LCD_WIDTH + CONFIG_BOOT_LCD_HSYNC_FRONT_PORCH + back_porch;
-    write32(TCON_BASE + 0x4CU, ((total - 1U) << 16) | (back_porch - 1U));
+    hal_mmio_write32(TCON_BASE + 0x4CU, ((total - 1U) << 16) | (back_porch - 1U));
     back_porch = CONFIG_BOOT_LCD_VSYNC_PULSE_WIDTH + CONFIG_BOOT_LCD_VSYNC_BACK_PORCH;
     total = CONFIG_BOOT_LCD_HEIGHT + CONFIG_BOOT_LCD_VSYNC_FRONT_PORCH + back_porch;
-    write32(TCON_BASE + 0x50U, ((total * 2U) << 16) | (back_porch - 1U));
-    write32(TCON_BASE + 0x54U, ((CONFIG_BOOT_LCD_HSYNC_PULSE_WIDTH - 1U) << 16) |
+    hal_mmio_write32(TCON_BASE + 0x50U, ((total * 2U) << 16) | (back_porch - 1U));
+    hal_mmio_write32(TCON_BASE + 0x54U, ((CONFIG_BOOT_LCD_HSYNC_PULSE_WIDTH - 1U) << 16) |
                               (CONFIG_BOOT_LCD_VSYNC_PULSE_WIDTH - 1U));
-    write32(TCON_BASE + 0x58U, 0);
-    write32(TCON_BASE + 0x60U, 0);
+    hal_mmio_write32(TCON_BASE + 0x58U, 0);
+    hal_mmio_write32(TCON_BASE + 0x60U, 0);
 #ifdef CONFIG_BOOT_LCD_RGB_GPIO_24BIT
-    write32(TCON_BASE + 0x10U, 0);
+    hal_mmio_write32(TCON_BASE + 0x10U, 0);
 #else
     for (value = 0; value < 6; value++)
-        write32(TCON_BASE + 0x14U + value * 4U, 0x11111111U);
-    write32(TCON_BASE + 0x2CU, 0x01010000U);
-    write32(TCON_BASE + 0x30U, 0x15151111U);
-    write32(TCON_BASE + 0x34U, 0x57575555U);
-    write32(TCON_BASE + 0x38U, 0x7F7F7777U);
-    write32(TCON_BASE + 0x10U, (1U << 31) | (5U << 4));
+        hal_mmio_write32(TCON_BASE + 0x14U + value * 4U, 0x11111111U);
+    hal_mmio_write32(TCON_BASE + 0x2CU, 0x01010000U);
+    hal_mmio_write32(TCON_BASE + 0x30U, 0x15151111U);
+    hal_mmio_write32(TCON_BASE + 0x34U, 0x57575555U);
+    hal_mmio_write32(TCON_BASE + 0x38U, 0x7F7F7777U);
+    hal_mmio_write32(TCON_BASE + 0x10U, (1U << 31) | (5U << 4));
 #endif
 
     value = 0;
@@ -209,31 +213,34 @@ static void display_config_tcon(void)
 #ifdef CONFIG_BOOT_LCD_CLK_INVERT
     value |= 1U << 26;
 #endif
-    write32(TCON_BASE + 0x88U, value);
-    write32(TCON_BASE + 0x8CU, 0);
-    write32(TCON_BASE + 0x00U, 1U << 31);
+    hal_mmio_write32(TCON_BASE + 0x88U, value);
+    hal_mmio_write32(TCON_BASE + 0x8CU, 0);
+    hal_mmio_write32(TCON_BASE + 0x00U, 1U << 31);
 }
 
 static void display_enable_backlight(void)
 {
-    uint32_t control = read32(PWM_BASE);
+    uint32_t control = hal_mmio_read32(PWM_BASE);
     uint32_t shift = BOOT_BACKLIGHT_PWM_CHANNEL * 15U;
     uint32_t period = BOOT_BACKLIGHT_PERIOD_TICKS;
     uint32_t duty = (period * CONFIG_BOOT_LOGO_BACKLIGHT_PERCENT + 50U) / 100U;
 
-    sys_gpio_func_sel(BOOT_BACKLIGHT_PORT, BOOT_BACKLIGHT_PIN,
-                      BOOT_BACKLIGHT_FUNCTION);
+    struct hal_gpio_pin backlight = HAL_GPIO_PIN(
+        BOOT_BACKLIGHT_PORT, BOOT_BACKLIGHT_PIN, BOOT_BACKLIGHT_FUNCTION,
+        HAL_GPIO_PULL_NONE, BOOT_LCD_RGB_DRIVE);
+
+    (void)hal_gpio_configure(&backlight);
     control &= ~(0x3FFFU << shift);
     if (BOOT_BACKLIGHT_ACTIVE_LOW)
         control |= 1U << (shift + 5U);
-    write32(PWM_BASE, control);
-    write32(PWM_BASE + 0x04U + BOOT_BACKLIGHT_PWM_CHANNEL * 4U,
+    hal_mmio_write32(PWM_BASE, control);
+    hal_mmio_write32(PWM_BASE + 0x04U + BOOT_BACKLIGHT_PWM_CHANNEL * 4U,
             ((period - 1U) << 16) | duty);
     control |= (1U << (shift + 4U)) | (1U << (shift + 6U));
-    write32(PWM_BASE, control);
+    hal_mmio_write32(PWM_BASE, control);
 }
 
-int sys_display_show_boot_logo(uint32_t flash_offset, uint32_t partition_size)
+int hal_display_show_boot_logo(uint32_t flash_offset, uint32_t partition_size)
 {
     uint8_t header[BMP_HEADER_SIZE];
     uint16_t *framebuffer = (uint16_t *)CONFIG_BOOT_FRAMEBUFFER_ADDR;
@@ -251,10 +258,11 @@ int sys_display_show_boot_logo(uint32_t flash_offset, uint32_t partition_size)
 
     for (index = 0; index < CONFIG_BOOT_LCD_WIDTH * CONFIG_BOOT_LCD_HEIGHT; index++)
         framebuffer[index] = (uint16_t)CONFIG_BOOT_LOGO_BACKGROUND_COLOR;
-    sys_cpu_dcache_clean(framebuffer,
+    hal_cpu_dcache_clean(framebuffer,
                          CONFIG_BOOT_LCD_WIDTH * CONFIG_BOOT_LCD_HEIGHT * 2U);
 
-    nor_flash_read(flash_offset, header, sizeof(header));
+    if (nor_flash_read(flash_offset, header, sizeof(header)) != 0)
+        return -1;
     file_size = read_le32(header + 2);
     pixel_offset = read_le32(header + 10);
     width = read_le32(header + 18);
@@ -285,17 +293,18 @@ int sys_display_show_boot_logo(uint32_t flash_offset, uint32_t partition_size)
     for (row = 0; row < rows; row++)
     {
         destination_row = height > 0 ? rows - row - 1U : row;
-        nor_flash_read(flash_offset + pixel_offset + row * stride,
-                       framebuffer + (y_offset + destination_row) * CONFIG_BOOT_LCD_WIDTH + x_offset,
-                       width * 2U);
+        if (nor_flash_read(flash_offset + pixel_offset + row * stride,
+                           framebuffer + (y_offset + destination_row) * CONFIG_BOOT_LCD_WIDTH + x_offset,
+                           width * 2U) != 0)
+            return -1;
     }
 
-    sys_cpu_dcache_clean(framebuffer, CONFIG_BOOT_LCD_WIDTH * CONFIG_BOOT_LCD_HEIGHT * 2U);
+    hal_cpu_dcache_clean(framebuffer, CONFIG_BOOT_LCD_WIDTH * CONFIG_BOOT_LCD_HEIGHT * 2U);
     display_config_clocks();
     display_config_gpios();
     display_config_debe();
     display_config_tcon();
-    sys_panel_init();
+    hal_panel_init();
     display_enable_backlight();
     kprintf("Boot logo: %ux%u at (%u,%u) on %ux%u\r\n",
             width, rows, x_offset, y_offset,
@@ -305,7 +314,7 @@ int sys_display_show_boot_logo(uint32_t flash_offset, uint32_t partition_size)
 
 #else
 
-int sys_display_show_boot_logo(uint32_t flash_offset, uint32_t partition_size)
+int hal_display_show_boot_logo(uint32_t flash_offset, uint32_t partition_size)
 {
     (void)flash_offset;
     (void)partition_size;

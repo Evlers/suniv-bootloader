@@ -12,8 +12,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-void nor_flash_init(void);
-void nor_flash_read(uint32_t addr, void *buf, size_t size);
+int nor_flash_init(void);
+int nor_flash_read(uint32_t addr, void *buf, size_t size);
 void nor_flash_exit(void);
 int nor_flash_bin_image_loader(uint32_t loader_addr, uint32_t run_addr,
                                uint32_t max_size, uint32_t *image_size);

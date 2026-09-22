@@ -11,13 +11,14 @@
 #include <kservice.h>
 #include <compiler.h>
 #include "image.h"
-#include "sys-spi.h"
+#include "hal_norflash.h"
+#include "hal_platform.h"
 
 #ifdef USING_SFUD
 #include "sfud.h"
 sfud_flash *flash_dev;
 #else
-#include "sys-norflash.h"
+static struct hal_norflash boot_flash;
 #endif
 
 struct image_file_head
@@ -28,21 +29,31 @@ struct image_file_head
     uint32_t image_size;
 };
 
-void nor_flash_init(void)
+int nor_flash_init(void)
 {
-    sys_spi_init();
+    struct hal_spi *spi = hal_platform_boot_spi();
+    const struct hal_platform_config *config = hal_platform_config_get();
+    int status = hal_spi_init(spi, &config->boot_flash_spi);
+
+    if (status != HAL_OK)
+        return status;
 #ifdef USING_SFUD
-    sfud_init();
+    if (sfud_init() != SFUD_SUCCESS)
+        return HAL_ERROR;
     flash_dev = sfud_get_device(0);
+    return flash_dev != NULL ? HAL_OK : HAL_ERROR;
+#else
+    return hal_norflash_init(&boot_flash, spi);
 #endif
 }
 
-void nor_flash_read(uint32_t addr, void *buf, size_t size)
+int nor_flash_read(uint32_t addr, void *buf, size_t size)
 {
 #ifdef USING_SFUD
-    sfud_read(flash_dev, addr, size, (uint8_t *)buf);
+    return sfud_read(flash_dev, addr, size, (uint8_t *)buf) == SFUD_SUCCESS ?
+           HAL_OK : HAL_ERROR;
 #else
-    sys_norflash_read(addr, buf, size);
+    return hal_norflash_read(&boot_flash, addr, buf, size);
 #endif
 }
 
@@ -54,7 +65,7 @@ void nor_flash_exit(void)
         * So we need to exit 4-byte address mode before reset. */
     sfud_set_4_byte_address_mode(flash_dev, false);
 #endif
-    sys_spi_deinit();
+    hal_spi_deinit(hal_platform_boot_spi());
 }
 
 int nor_flash_bin_image_loader(uint32_t loader_addr, uint32_t run_addr,
@@ -64,7 +75,8 @@ int nor_flash_bin_image_loader(uint32_t loader_addr, uint32_t run_addr,
     struct image_file_head *h = run_ptr;
 
     /* read head in images */
-    nor_flash_read(loader_addr, h, sizeof(struct image_file_head));
+    if (nor_flash_read(loader_addr, h, sizeof(struct image_file_head)) != HAL_OK)
+        return -1;
 
     if (h->flag == 0xAA55AA55 &&
         h->image_size >= sizeof(struct image_file_head) &&
@@ -73,7 +85,8 @@ int nor_flash_bin_image_loader(uint32_t loader_addr, uint32_t run_addr,
     {
         kprintf("Image size: %u\r\n", h->image_size);
         kprintf("Copy nor flash 0x%08x to ddr ram 0x%p ...", loader_addr, run_ptr);
-        nor_flash_read(loader_addr, run_ptr, h->image_size);
+        if (nor_flash_read(loader_addr, run_ptr, h->image_size) != HAL_OK)
+            return -1;
         kprintf(" OK\r\n");
         if (loaded_size)
             *loaded_size = h->image_size;

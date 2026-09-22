@@ -1,11 +1,12 @@
 /*
- * Copyright (c) 2006-2024 RT-Thread Development Team
+ * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>
+ * Modifications Copyright (c) 2024-2026 Evlers
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: MIT
  *
- * Change Logs:
- * Date           Author       Notes
- * 2024-11-15     Evlers       first implementation
+ * Derived from the xboot F1C100S startup code. The boot flow, relocation,
+ * platform initialization, stack layout, and FEL handling are local changes.
+ * See LICENSES/xboot-MIT.txt for the complete upstream license notice.
  */
 
 .equ MODE_USR,        0x10
@@ -119,10 +120,8 @@ save_boot_params_ret:
     /* A retained FEL request must be handled before any hardware init. */
     bl check_fel_request
 
-    /* Initial system jtag, clock, ddr add uart */
-    bl sys_jtag_init
-    bl sys_clock_init
-    bl sys_dram_init
+    /* Initialize debug pins, clocks and DRAM through the platform HAL. */
+    bl hal_platform_early_init
 
     /* Boot speed up, leave slower sram */
     adr r0, _start          // Get the start address of the current code
@@ -169,16 +168,8 @@ _startup:
     ldmia r0!, {r2-r8, r10}
     stmia r1!, {r2-r8, r10}
 
-    /* turn off the watchdog */
-    ldr r0, =0x01C20CB8
-    mov     r1, #0x0
-    str     r1, [r0]
-
-    /* mask all IRQs source */
-    ldr r1, =0xffffffff
-    ldr r0, =0x01C20430
-    str r1, [r0], #0x04
-    str r1, [r0]
+    /* Prepare interrupt and watchdog state through the platform HAL. */
+    bl hal_platform_runtime_prepare
 
     /* init stack */
     bl stack_setup

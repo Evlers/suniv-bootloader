@@ -14,7 +14,7 @@
 
 #include "compiler.h"
 #include "kstdio.h"
-#include "sys-uart.h"
+#include "hal_platform.h"
 
 /* configuration */
 #define KPRINTF_USE_UART
@@ -29,7 +29,7 @@
 u_weak void _kputs(const char *str, long len)
 {
 #ifdef KPRINTF_USE_UART
-    sys_uart_puts((char *)str);
+    (void)hal_uart_write(hal_platform_console(), str, (size_t)len);
 #endif
 }
 

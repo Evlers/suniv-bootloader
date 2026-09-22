@@ -1,3 +1,11 @@
+/*
+ * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>
+ * Modifications Copyright (c) 2024-2026 Evlers
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSES/xboot-MIT.txt for the complete upstream license notice.
+ */
+
 #ifndef __SIZES_H__
 #define __SIZES_H__
 

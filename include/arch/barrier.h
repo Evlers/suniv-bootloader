@@ -1,3 +1,10 @@
+/*
+ * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSES/xboot-MIT.txt for the complete license notice.
+ */
+
 #ifndef __ARM32_BARRIER_H__
 #define __ARM32_BARRIER_H__
 

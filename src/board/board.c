@@ -8,9 +8,9 @@
 
 #include <stdint.h>
 #include "board.h"
-#include "sys-uart.h"
+#include "hal_platform.h"
 
 void board_init (void)
 {
-    sys_uart_init();
+    (void)hal_platform_init();
 }

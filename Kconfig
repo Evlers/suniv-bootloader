@@ -24,6 +24,36 @@ config BOOT_VIDEO_PLL_FREQ
     range 30000000 600000000
     default 297000000
 
+config BOOT_DRAM_FREQ
+    int "DRAM frequency (Hz)"
+    range 96000000 200000000
+    default 156000000
+
+config BOOT_APB_UART_CLOCK
+    int "UART input clock (Hz)"
+    range 1000000 200000000
+    default 100000000
+
+config BOOT_CONSOLE_BAUD_RATE
+    int "Console baud rate"
+    range 1200 3000000
+    default 115200
+
+config BOOT_SPI_INPUT_CLOCK
+    int "Boot SPI input clock (Hz)"
+    range 24000000 400000000
+    default 200000000
+
+config BOOT_SPI_FREQUENCY
+    int "Boot SPI bus frequency (Hz)"
+    range 100000 100000000
+    default 50000000
+
+config BOOT_HAL_TIMEOUT_CYCLES
+    int "HAL polling timeout (cycles)"
+    range 1000 16777215
+    default 16777215
+
 config BOOT_VERSION_STRING
     string "Bootloader version string"
     default "1.0.0"

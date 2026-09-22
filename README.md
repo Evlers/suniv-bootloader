@@ -50,6 +50,30 @@ build supplies a product flash layout explicitly; the Bootloader never loads
 or parses the parent's RT-Thread configuration. After the Bootloader displays
 its logo, the Application initializes the display again during normal startup.
 
+### Hardware abstraction
+
+Bootloader hardware access is exposed through the `include/hal` interfaces.
+Clock, DRAM, GPIO, UART, SPI, NOR flash, MMU, display, interrupt, cache, and
+watchdog users no longer access registers directly. Board defaults live in
+`src/board/hal-platform.c`, while SoC implementations live in `src/hal`;
+peripheral initializers accept configuration
+structures, so products can select instances, pins, rates, memory geometry,
+and polling timeouts at runtime. Kconfig supplies the default product profile.
+
+Only `hal_mmio.h` performs volatile memory-mapped I/O. The SUNIV HAL backends
+use that boundary because bare-metal peripheral control ultimately requires
+register transactions; application, service, image, panel, and board flow code
+must not include it.
+
+Some low-level SUNIV algorithms remain derived from xboot under its permissive
+MIT license. Their copyright and license notices are intentionally retained in
+the corresponding source files and in `THIRD_PARTY_NOTICES.md`. The project
+license is in the repository-root `LICENSE` file; additional upstream license
+texts are kept in `LICENSES/`. Renaming or refactoring does not remove those
+obligations. The former GPL-tagged local UART implementation has been replaced
+by a runtime-configurable MIT HAL; attribution is retained for the xboot
+initialization sequence on which it is based.
+
 A parent SCons project passes its product defconfig, flash layout, and output
 directory when including the Bootloader. The returned value exposes the
 validated layout and generated artifacts without requiring the parent to load

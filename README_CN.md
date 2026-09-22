@@ -47,6 +47,19 @@ Bootloader 构建只读取自己的 `BOOT_*` 功能配置。上层构建显式�
 Bootloader 不会加载或解析上层 RT-Thread 配置。Bootloader 显示 Logo 后，Application
 在正常启动流程中重新初始化显示。
 
+### HAL 硬件抽象层
+
+Bootloader 的硬件访问统一通过 `include/hal` 接口完成。时钟、DRAM、GPIO、
+UART、SPI、NOR Flash、MMU、显示、中断、Cache 和看门狗的上层调用不再直接
+访问寄存器。板级默认配置集中在 `src/board/hal-platform.c`，SoC 实现位于
+`src/hal`；外设初始化函数接收
+配置结构体，可在运行时选择实例、引脚、频率、内存参数和轮询超时；Kconfig 负责
+提供产品默认值。
+
+只有 `hal_mmio.h` 执行必要的 volatile MMIO。部分 SUNIV 底层算法仍基于 xboot 的
+MIT 许可代码，相关文件保留了原版权与许可声明；改名或重构不会消除这些义务。
+原 GPL UART 实现已替换为基于 DW APB UART 寄存器语义重新实现的 MIT HAL。
+
 上层 SCons 项目在引用 Bootloader 时传入产品 defconfig、Flash 布局和输出目录。返回值
 公开校验后的布局及生成物，上层不需要加载 Kconfiglib：
 
