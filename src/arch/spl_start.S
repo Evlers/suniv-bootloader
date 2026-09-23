@@ -120,6 +120,14 @@ save_boot_params_ret:
     /* A retained FEL request must be handled before any hardware init. */
     bl check_fel_request
 
+    /* The BROM stack may be outside the reliable 32 KiB SRAM window.
+     * Switch normal boot to the linker-managed SRAM stack before calling C. */
+    mrs r0, cpsr
+    bic r0, r0, #MODEMASK
+    orr r0, r0, #MODE_SVC|NOINT
+    msr cpsr_cxsf, r0
+    ldr sp, =__stack_svc_end
+
     /* Initialize debug pins, clocks and DRAM through the platform HAL. */
     bl hal_platform_early_init
 
@@ -137,7 +145,7 @@ save_boot_params_ret:
 
     /* Jump to the ddr address */
     ldr r0, =_startup       // Get the _startup function address of the link
-    ldr r1, =_start         // Get the start address of the link
+    ldr r1, =__spl_start    // Match the source base copied to __spl_run_address
     sub r0, r0, r1          // Calculate the offset value to jump
     ldr r1, =__spl_run_address
     add r0, r0, r1          // Calculate the absolute address(ddr) of the _startup (r0 = __spl_run_address + r0)

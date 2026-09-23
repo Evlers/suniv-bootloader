@@ -492,7 +492,6 @@ int hal_dram_init(const struct hal_dram_config *config,
                   uint32_t *detected_size_mb)
 {
     struct dram_para_t para;
-    uint32_t cached_size;
 
     if (config == NULL || config->base == 0U ||
         config->base > UINT32_MAX - 0x01000000U ||
@@ -520,18 +519,10 @@ int hal_dram_init(const struct hal_dram_config *config,
     para.cas = config->cas;
     para.timeout_cycles = config->timeout_cycles;
 
-    if (config->size_cache != NULL)
-    {
-        cached_size = *config->size_cache;
-        if ((cached_size & ~DRAM_SIZE_CACHE_MASK) == DRAM_SIZE_CACHE_TAG)
-        {
-            if (detected_size_mb)
-                *detected_size_mb = cached_size & DRAM_SIZE_CACHE_MASK;
-            return HAL_OK;
-        }
-    }
     if(dram_init(&para))
     {
+        /* Retain only the detected capacity. A warm reset can preserve this
+         * value while resetting the DRAM controller itself. */
         if (config->size_cache != NULL)
             *config->size_cache = DRAM_SIZE_CACHE_TAG |
                                   (para.size & DRAM_SIZE_CACHE_MASK);
