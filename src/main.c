@@ -16,7 +16,7 @@
 #include "hal_platform.h"
 #include "hal_watchdog.h"
 #include "sunxi_image.h"
-#include "shared_data.h"
+#include "boot_mailbox.h"
 #include "image.h"
 #include "flash_partition.h"
 
@@ -71,7 +71,7 @@ static void request_fel_reboot(void)
 
     /* The reset preserves the SRAM request. The next Bootloader entry handles
      * it before touching clocks or peripherals, then enters the BROM FEL code. */
-    shared_data.return_to_fel = FEL_REQUEST_MAGIC;
+    boot_mailbox.return_to_fel = FEL_REQUEST_MAGIC;
     hal_watchdog_restart();
 }
 

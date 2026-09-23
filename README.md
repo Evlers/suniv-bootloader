@@ -172,23 +172,30 @@ See `tools/image/README.md` for conversion details.
 
 ### Startup Step
 ```
--> ROM Code loading bootloader to SRAM 0x00000000 address
-    -> Bootloader loading self to DDR RAM 0x81F80000 address
-        -> Jump to DDR RAM to continue executing the bootloader
-            -> Validate and select a redundant flash partition table
-                -> Locate the bootable Application entry
-                    -> Validate and load the image at the table load address
-                        -> Jump to the loaded image
+-> BootROM loads and runs the Bootloader at SRAM 0x00000000
+    -> Save the FEL context and handle a retained FEL request
+        -> Initialize clocks and DRAM while executing from SRAM
+            -> Copy the loadable Bootloader image to DDR 0x81F80000
+                -> Continue in DDR and initialize the stacks and BSS
+                    -> Initialize the console, MMU, and SPI NOR
+                        -> Validate and select a redundant flash partition table
+                            -> Optionally load and display the Boot Logo
+                                -> Locate, validate, and load the bootable Application
+                                    -> Clean the data cache and invalidate the instruction cache
+                                        -> Jump to the loaded Application
 ```
 
-The purpose of copying the bootloader self to the DDR RAM is to perform the image copy faster<br>
-Although the bootloader ends up running in DDR RAM, its text and data section cannot exceed the SRAM size(40KB)<br>
-But since FEL mode may need to be returned, fel stack area is on top of the SRAM, so the FEL stack(4KB) area needs to be preserved<br>
-So we don't have 40KB of SRAM, only `36KB` for the bootloader<br>
+The current implementation treats only the lower 32 KiB SRAM window,
+`0x00000000`-`0x00007fff`, as reliable. The linker reserves the final 32 bytes
+(`0x7fe0`-`0x7fff`) for the Boot Mailbox and uses the remaining 32736 bytes for
+the Bootloader's SRAM-linked sections and CPU-mode stacks. The link fails if
+those sections exceed this region.
 
-It is worth noting that the bootloader runtime used the `0x81F80000` address of DDR RAM<br>
-If F1C100s is used, the `0x81F80000` address only has 512KB of space behind it<br>
-Therefore, the text, data, and bss section of the bootloader must not be larger than 512KB
+The loadable part of the Bootloader is copied to DDR `0x81F80000` and continues
+executing there to speed up subsequent work. However, BootROM still loads the
+initial image into SRAM, and data, BSS, and stacks remain constrained by the
+32 KiB SRAM layout. The effective Bootloader size limit is therefore the SRAM
+link region, not the 512 KiB of DDR after `0x81F80000` on an F1C100S.
 
 ### Application (Image) File Header
 ```
@@ -210,30 +217,22 @@ system_vectors:
 - Image Size (image_size): The next field is the size of the image, represented by image_size. This value is typically read by the Bootloader to determine the image size, ensuring that the Bootloader can load the entire image correctly.
 - Program Vectors (system_vectors): This is a global symbol pointing to the program’s reset vector. The instruction b reset jumps to the reset handler, usually for system initialization.
 
-### Return to FEL Mode
-The application can restart into `FEL` mode by writing the request signature
-to `.sram_share_range` and issuing a watchdog reset. The Bootloader consumes
-that request at its earliest reset entry, before changing clocks, DRAM, SPI,
-MMU, or display state, and then enters the BROM FEL routine. Do not call
-`return_to_fel` after Bootloader hardware initialization.
-Here is an example of reworking to FEL mode (based on RT-Threads):
-```c
-struct shared_data
-{
-    struct
-    {
-        uint32_t sp;
-        uint32_t lr;
-        uint32_t cpsr;
-        uint32_t sctlr;
-        uint32_t vbar;
-        uint32_t cr;
-    } fel_stash;                /* save the context of the fel */
-    uint32_t return_to_fel;     /* write AA55AA55 bootloader will enters FEL mode */
-};
+### Boot Mailbox and Return to FEL Mode
 
-/* Shared data located in the SRAM region, which is not cleared during a reset */
-struct shared_data shared_data __attribute__((section(".sram_share_range")));
+The Bootloader and application share a 32-byte `suniv_boot_mailbox` in the
+`.boot_mailbox` section. Its ABI is fixed:
+
+| Offset | Size | Field | Direction |
+| ---: | ---: | --- | --- |
+| `0` | 24 bytes | FEL CPU context | BROM/Bootloader internal |
+| `24` | 4 bytes | `return_to_fel` request | Application to Bootloader |
+| `28` | 4 bytes | tagged `dram_size_cache` in MiB | Bootloader to Application |
+
+The RT-Thread application exposes this mailbox through `drv_boot_info`; callers
+do not duplicate or directly access the internal structure:
+
+```c
+#include "drv_boot_info.h"
 
 static int reboot(int argc, char **argv)
 {
@@ -241,10 +240,7 @@ static int reboot(int argc, char **argv)
     {
         if (!strcmp(argv[1], "fel") || !strcmp(argv[1], "FEL"))
         {
-            /* Writes a special flag to shared memory that will not be cleared during a reset */
-            shared_data.return_to_fel = 0xAA55AA55;
-            rt_kprintf("write flag(0x%08x) to address: %p\n",
-                        shared_data.return_to_fel, &shared_data.return_to_fel);
+            drv_boot_info_request_fel();
         }
     }
 
@@ -254,31 +250,43 @@ static int reboot(int argc, char **argv)
 }
 MSH_CMD_EXPORT(reboot, reboot the system);
 ```
-The Application linker script places the `.sram_share_range` input section in
-the **last 32 bytes of the 36 KiB usable SRAM window**:
+
+Use `drv_boot_info_dram_size_mb()` or the `dram_size` shell command to read the
+capacity detected by the Bootloader. A return value of `0` means that the
+mailbox tag is unavailable or invalid.
+
+The Bootloader consumes a FEL request at its earliest reset entry, before
+changing clocks, DRAM, SPI, MMU, or display state, and then enters the BROM FEL
+routine. Do not call `return_to_fel` after Bootloader hardware initialization.
+
+The Application linker script places the `.boot_mailbox` input section in
+the **last 32 bytes of the lower 32 KiB SRAM window** (`0x7fe0`-`0x7fff`).
+The remapped low SRAM alias is conservatively limited to 32 KiB for this shared
+ABI because its layout above `0x7fff` is undocumented. The former mailbox at
+`0x8fe0` was observed to lose its contents during DEBE initialization:
 
 ```
 /* Memory Spaces Definitions */
 MEMORY
 {
     dram  (rwx) : ORIGIN = DRAM_START_ADDRESS, LENGTH = DRAM_SIZE
-    share (rwx) : ORIGIN = SRAM_START_ADDRESS + 36k - 32, LENGTH = 32
+    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + 32k - 32, LENGTH = 32
 }
 
 SECTIONS
 {
     ...
-    /* The range of shared memory used for flags,
-     * For FEL stash and OTA information sharing.
+    /* Bootloader/application mailbox for the FEL context, reboot request,
+     * and detected DRAM size.
      */
-    .share_range (NOLOAD):
+    .boot_mailbox (NOLOAD):
     {
         . = ALIGN(4);
-        PROVIDE(__sram_share_range_start = .);
-        KEEP(*(.sram_share_range))
-        PROVIDE(__sram_share_range_end = .);
+        PROVIDE(__boot_mailbox_start = .);
+        KEEP(*(.boot_mailbox))
+        PROVIDE(__boot_mailbox_end = .);
         . = ALIGN(4);
-    } > share
+    } > mbox
     ...
 }
 ```

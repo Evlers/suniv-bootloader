@@ -7,7 +7,7 @@
  * 2026-08-11     Evlers       enter FEL before changing the BROM hardware state
  */
 
-.equ SHARED_RETURN_TO_FEL_OFFSET, 24
+.equ BOOT_MAILBOX_RETURN_TO_FEL_OFFSET, 24
 .equ RETURN_TO_FEL_MAGIC,         0xAA55AA55
 .equ BROM_FEL_ENTRY_LOW,          0x00000020
 .equ BROM_FEL_ENTRY_HIGH,         0xFFFF0020
@@ -15,7 +15,7 @@
 
 .globl save_boot_params
 save_boot_params:
-    ldr	r0, =shared_data
+    ldr	r0, =boot_mailbox
     str	sp, [r0, #0]
     str	lr, [r0, #4]
     mrs	lr, cpsr				@ Read CPSR
@@ -29,14 +29,14 @@ save_boot_params:
  * equivalent to a cold FEL boot and can leave USB or SPI unusable. */
 .globl check_fel_request
 check_fel_request:
-    ldr r0, =shared_data
-    ldr r1, [r0, #SHARED_RETURN_TO_FEL_OFFSET]
+    ldr r0, =boot_mailbox
+    ldr r1, [r0, #BOOT_MAILBOX_RETURN_TO_FEL_OFFSET]
     ldr r2, =RETURN_TO_FEL_MAGIC
     cmp r1, r2
     bxne lr
 
     mov r1, #0
-    str r1, [r0, #SHARED_RETURN_TO_FEL_OFFSET]
+    str r1, [r0, #BOOT_MAILBOX_RETURN_TO_FEL_OFFSET]
 
     /* The FEL entry establishes its own stack. Select the low/high BROM alias
      * from the SCTLR state saved immediately on entry from the BROM. */
@@ -51,7 +51,7 @@ check_fel_request:
 return_to_fel:
     mov	sp, r0
     mov	lr, r1
-    ldr	r0, =shared_data
+    ldr	r0, =boot_mailbox
     ldr	r1, [r0, #12]
     mcr	p15, 0, r1, c1, c0, 0	@ Write CP15 SCTLR Register
     ldr	r1, [r0, #8]

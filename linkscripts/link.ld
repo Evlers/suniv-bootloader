@@ -4,7 +4,7 @@ ENTRY(_start)
 
 /* Define the SRAM start address and size */
 SRAM_START_ADDRESS = 0x00000000;
-SRAM_SIZE = 36k;            /* F1C100s SRAM is 40KB, But the stack of FEL needs to be preserved */
+SRAM_SIZE = 32k;            /* Only the low 32 KiB SRAM window is considered reliable */
 
 /* Define address the program runs in DRAM */
 RUN_ADDRESS = 0x81F80000;   /* offset to DRAM 31.5MB */
@@ -17,7 +17,7 @@ STACK_SIZE = 0x1000;        /* 4KB */
 MEMORY
 {
     sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE - 32
-    share (rwx) : ORIGIN = SRAM_START_ADDRESS + SRAM_SIZE - 32, LENGTH = 32
+    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + SRAM_SIZE - 32, LENGTH = 32
 }
 
 SECTIONS
@@ -60,17 +60,17 @@ SECTIONS
         PROVIDE(__bss_end = .);
     } > sram
 
-    /* The range of shared memory used for flags,
-     * For FEL stash and OTA information sharing.
+    /* Bootloader/application mailbox for the FEL context, reboot request,
+     * and detected DRAM size.
      */
-    .share_range (NOLOAD):
+    .boot_mailbox (NOLOAD):
     {
         . = ALIGN(4);
-        PROVIDE(__sram_share_range_start = .);
-        KEEP(*(.sram_share_range))
-        PROVIDE(__sram_share_range_end = .);
+        PROVIDE(__boot_mailbox_start = .);
+        KEEP(*(.boot_mailbox))
+        PROVIDE(__boot_mailbox_end = .);
         . = ALIGN(4);
-    } > share
+    } > mbox
 
     /* Stack section */
     .stack :

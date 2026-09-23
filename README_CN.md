@@ -138,23 +138,27 @@ tools\sunxi\xfel.exe spinor write 0x0000C000 build\bootlogo.bmp
 
 ### 启动步骤
 ```
--> ROM代码加载Bootloader到SRAM的0x00000000地址并运行
-    -> Bootloader将自身装载到DDR RAM的0x81F80000地址
-        -> 跳转到DDR RAM中继续执行bootloader
-            -> 校验并选择冗余 Flash 分区表
-                -> 定位 bootable Application 表项
-                    -> 按表中地址校验并加载镜像
-                        -> 跳转到已加载镜像
+-> BootROM 将 Bootloader 加载到 SRAM 0x00000000 并运行
+    -> 保存 FEL 上下文，并处理上次复位留下的 FEL 请求
+        -> 在 SRAM 中初始化时钟和 DRAM
+            -> 将 Bootloader 可加载部分复制到 DDR 0x81F80000
+                -> 跳转到 DDR 中继续执行，并初始化栈和 BSS
+                    -> 初始化串口、MMU 和 SPI NOR
+                        -> 校验并选择冗余 Flash 分区表
+                            -> 可选地读取并显示 Boot Logo
+                                -> 定位、校验并加载 bootable Application
+                                    -> 清理数据 Cache、失效指令 Cache
+                                        -> 跳转到已加载的 Application
 ```
 
-将Bootloader自身复制到DDR RAM的目的是为了更快地执行映像复制操作<br>
-尽管Bootloader最终在DDR RAM中运行，但其text和data段不能超过SRAM大小(40KB)<br>
-但是由于Bootlaoder可能需要返回FEL模式，FEL堆栈区域位于SRAM的顶部，因此需要保留FEL堆栈(4KB)区域<br>
-所以我们没有40KB的SRAM可用，只有36KB可用于Bootloader<br>
+当前实现只将 `0x00000000`-`0x00007fff` 的低 32 KiB SRAM 视为可靠区域。
+链接脚本将最后 32 字节（`0x7fe0`-`0x7fff`）保留给 Boot Mailbox，其余
+32736 字节用于 Bootloader 的 SRAM 链接段和各 CPU 模式栈；超出该范围会在链接时失败。
 
-值得注意的是，Bootloader运行时使用了DDR RAM的`0x81F80000`地址<br>
-如果使用F1C100s，那么`0x81F80000`地址后面只有`512KB`的空间<br>
-因此，Bootloader的text、data、和bss段的总和不能大于`512KB`
+Bootloader 的可加载部分会复制到 DDR `0x81F80000` 后继续执行，以加快后续操作；
+但初始镜像仍由 BootROM 装入 SRAM，数据、BSS 和栈也继续受上述 32 KiB SRAM
+布局约束。因此 Bootloader 的实际容量上限由 SRAM 链接区域决定，而不是由
+F1C100S 上 `0x81F80000` 之后剩余的 512 KiB DDR 空间决定。
 
 ### 应用程序(镜像)文件头
 ```
@@ -176,29 +180,21 @@ system_vectors:
 - 镜像大小（image_size）： 接下来是镜像的大小，用 image_size 来表示。这个值通常是通过 Bootloader 读取来确定镜像的大小，以确保 Bootloader 可以正确加载整个镜像。<br>
 - 程序向量（system_vectors）： 这是一个全局符号，指向程序的复位向量。通过 b reset 跳转到复位处理程序，通常用来初始化系统。<br>
 
-### 返回到 FEL 模式
+### Boot Mailbox 与返回 FEL 模式
 
-Application 可以向链接脚本中的 `.sram_share_range` 写入 FEL 请求标志，然后触发看门狗
-复位。Bootloader 在复位入口最早阶段消费该请求，在修改时钟、DRAM、SPI、MMU 或显示
-状态之前进入 BROM FEL。Bootloader 完成硬件初始化后不要直接调用 `return_to_fel`。
-下面是一个基于 RT-Thread 的 FEL 重启示例：
+Bootloader 与 Application 通过 `.boot_mailbox` 中固定 32 字节的
+`suniv_boot_mailbox` 通信，其 ABI 如下：
+
+| 偏移 | 大小 | 字段 | 方向 |
+| ---: | ---: | --- | --- |
+| `0` | 24 字节 | FEL CPU 上下文 | BROM/Bootloader 内部 |
+| `24` | 4 字节 | `return_to_fel` 请求 | Application 到 Bootloader |
+| `28` | 4 字节 | 带标签的 `dram_size_cache`，单位 MiB | Bootloader 到 Application |
+
+RT-Thread Application 通过 `drv_boot_info` 访问邮箱，不应复制或直接访问内部结构：
+
 ```c
-struct shared_data
-{
-    struct
-    {
-        uint32_t sp;
-        uint32_t lr;
-        uint32_t cpsr;
-        uint32_t sctlr;
-        uint32_t vbar;
-        uint32_t cr;
-    } fel_stash;                /* save the context of the fel */
-    uint32_t return_to_fel;     /* write AA55AA55 bootloader will enters FEL mode */
-};
-
-/* Shared data located in the SRAM region, which is not cleared during a reset */
-struct shared_data shared_data __attribute__((section(".sram_share_range")));
+#include "drv_boot_info.h"
 
 static int reboot(int argc, char **argv)
 {
@@ -206,10 +202,7 @@ static int reboot(int argc, char **argv)
     {
         if (!strcmp(argv[1], "fel") || !strcmp(argv[1], "FEL"))
         {
-            /* Writes a special flag to shared memory that will not be cleared during a reset */
-            shared_data.return_to_fel = 0xAA55AA55;
-            rt_kprintf("write flag(0x%08x) to address: %p\n",
-                        shared_data.return_to_fel, &shared_data.return_to_fel);
+            drv_boot_info_request_fel();
         }
     }
 
@@ -219,31 +212,40 @@ static int reboot(int argc, char **argv)
 }
 MSH_CMD_EXPORT(reboot, reboot the machine);
 ```
-Application 链接脚本将 `.sram_share_range` 输入段放在
-**36 KiB 可用 SRAM 窗口的最后 32 字节**：
+
+Application 可调用 `drv_boot_info_dram_size_mb()`，也可在控制台执行 `dram_size`，
+读取 Bootloader 检测到的 DRAM 容量。返回 `0` 表示邮箱标签不存在或无效。
+
+Bootloader 在复位入口最早阶段消费 FEL 请求，在修改时钟、DRAM、SPI、MMU 或显示
+状态之前进入 BROM FEL。Bootloader 完成硬件初始化后不要直接调用 `return_to_fel`。
+
+Application 链接脚本将 `.boot_mailbox` 输入段放在
+**低 32 KiB SRAM 窗口的最后 32 字节**（`0x7fe0`-`0x7fff`）。由于低地址 SRAM
+别名在 `0x7fff` 以上的布局没有明确文档，共享 ABI 保守地只使用低 32 KiB；原邮箱
+地址 `0x8fe0` 实测会在 DEBE 初始化期间丢失内容，因此不再使用：
 
 ```
 /* Memory Spaces Definitions */
 MEMORY
 {
     dram  (rwx) : ORIGIN = DRAM_START_ADDRESS, LENGTH = DRAM_SIZE
-    share (rwx) : ORIGIN = SRAM_START_ADDRESS + 36k - 32, LENGTH = 32
+    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + 32k - 32, LENGTH = 32
 }
 
 SECTIONS
 {
     ...
-    /* The range of shared memory used for flags,
-     * For FEL stash and OTA information sharing.
+    /* Bootloader/application mailbox for the FEL context, reboot request,
+     * and detected DRAM size.
      */
-    .share_range (NOLOAD):
+    .boot_mailbox (NOLOAD):
     {
         . = ALIGN(4);
-        PROVIDE(__sram_share_range_start = .);
-        KEEP(*(.sram_share_range))
-        PROVIDE(__sram_share_range_end = .);
+        PROVIDE(__boot_mailbox_start = .);
+        KEEP(*(.boot_mailbox))
+        PROVIDE(__boot_mailbox_end = .);
         . = ALIGN(4);
-    } > share
+    } > mbox
     ...
 }
 ```

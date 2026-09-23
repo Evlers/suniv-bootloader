@@ -8,7 +8,7 @@
 #include "hal_platform.h"
 #include "hal_interrupt.h"
 #include "hal_watchdog.h"
-#include "shared_data.h"
+#include "boot_mailbox.h"
 
 #define OSCILLATOR_HZ       24000000U
 #define DRAM_BASE           0x80000000U
@@ -66,7 +66,7 @@ static const struct hal_platform_config platform_config = {
         .banks = 4U,
         .cas = 3U,
         .timeout_cycles = CONFIG_BOOT_HAL_TIMEOUT_CYCLES,
-        .size_cache = &shared_data.dram_size_cache,
+        .size_cache = &boot_mailbox.dram_size_cache,
     },
     .console = {
         .instance = CONSOLE_INSTANCE,
@@ -116,7 +116,7 @@ void hal_platform_early_init(void)
     struct hal_dram_config dram = {
         DRAM_BASE, EXPECTED_DRAM_MB, CONFIG_BOOT_DRAM_FREQ,
         1U, 1U, 0U, HAL_DRAM_DDR, 16U, 10U, 13U, 4U, 3U,
-        CONFIG_BOOT_HAL_TIMEOUT_CYCLES, &shared_data.dram_size_cache,
+        CONFIG_BOOT_HAL_TIMEOUT_CYCLES, &boot_mailbox.dram_size_cache,
     };
 
     hal_jtag_init();
