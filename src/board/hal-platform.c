@@ -10,90 +10,75 @@
 #include "hal_watchdog.h"
 #include "boot_mailbox.h"
 
-#define OSCILLATOR_HZ       24000000U
-#define DRAM_BASE           0x80000000U
-
-#if defined(CONFIG_BOOT_SOC_F1C200S)
-#define EXPECTED_DRAM_MB    64U
-#else
-#define EXPECTED_DRAM_MB    32U
-#endif
-
-#if defined(CONFIG_BOOT_CONSOLE_UART0)
-#define CONSOLE_INSTANCE    0U
-#define CONSOLE_TX_PORT     HAL_GPIO_PORT_E
-#define CONSOLE_TX_PIN      1U
-#define CONSOLE_RX_PORT     HAL_GPIO_PORT_E
-#define CONSOLE_RX_PIN      0U
-#define CONSOLE_FUNCTION    HAL_GPIO_FUNCTION_5
-#elif defined(CONFIG_BOOT_CONSOLE_UART2)
-#define CONSOLE_INSTANCE    2U
-#define CONSOLE_TX_PORT     HAL_GPIO_PORT_E
-#define CONSOLE_TX_PIN      8U
-#define CONSOLE_RX_PORT     HAL_GPIO_PORT_E
-#define CONSOLE_RX_PIN      7U
-#define CONSOLE_FUNCTION    HAL_GPIO_FUNCTION_3
-#else
-#define CONSOLE_INSTANCE    1U
-#define CONSOLE_TX_PORT     HAL_GPIO_PORT_A
-#define CONSOLE_TX_PIN      3U
-#define CONSOLE_RX_PORT     HAL_GPIO_PORT_A
-#define CONSOLE_RX_PIN      2U
-#define CONSOLE_FUNCTION    HAL_GPIO_FUNCTION_5
-#endif
+#define HAL_TIMEOUT_CYCLES         0x00FFFFFFU
+#define SUPPORTED_DRAM_SIZE_32_MB  32U
+#define SUPPORTED_DRAM_SIZE_64_MB  64U
+#define FEL_REQUEST_MAGIC          0xAA55AA55U
 
 static struct hal_uart console_uart;
 static struct hal_spi boot_spi;
 
 static const struct hal_platform_config platform_config = {
     .clock = {
-        .cpu_hz = CONFIG_BOOT_CPU_FREQ,
-        .video_pll_hz = CONFIG_BOOT_VIDEO_PLL_FREQ,
-        .oscillator_hz = OSCILLATOR_HZ,
-        .timeout_cycles = CONFIG_BOOT_HAL_TIMEOUT_CYCLES,
+        .cpu_hz = BOOT_BOARD_CPU_HZ,
+        .video_pll_hz = BOOT_BOARD_VIDEO_PLL_HZ,
+        .oscillator_hz = BOOT_BOARD_OSCILLATOR_HZ,
+        .timeout_cycles = HAL_TIMEOUT_CYCLES,
     },
     .dram = {
-        .base = DRAM_BASE,
-        .expected_size_mb = EXPECTED_DRAM_MB,
-        .clock_hz = CONFIG_BOOT_DRAM_FREQ,
-        .access_mode = 1U,
-        .chip_selects = 1U,
-        .ddr8_remap = 0U,
-        .type = HAL_DRAM_DDR,
-        .bus_width = 16U,
-        .column_width = 10U,
-        .row_width = 13U,
-        .banks = 4U,
-        .cas = 3U,
-        .timeout_cycles = CONFIG_BOOT_HAL_TIMEOUT_CYCLES,
-        .size_cache = &boot_mailbox.dram_size_cache,
+        .base = BOOT_BOARD_DRAM_BASE,
+        .clock_hz = BOOT_BOARD_DRAM_CLOCK_HZ,
+        .access_mode = BOOT_BOARD_DRAM_ACCESS_MODE,
+        .chip_selects = BOOT_BOARD_DRAM_CHIP_SELECTS,
+        .ddr8_remap = BOOT_BOARD_DRAM_DDR8_REMAP,
+        .type = BOOT_BOARD_DRAM_TYPE,
+        .bus_width = BOOT_BOARD_DRAM_BUS_WIDTH,
+        .column_width = BOOT_BOARD_DRAM_COLUMN_WIDTH,
+        .row_width = BOOT_BOARD_DRAM_ROW_WIDTH,
+        .banks = BOOT_BOARD_DRAM_BANKS,
+        .cas = BOOT_BOARD_DRAM_CAS,
+        .timeout_cycles = HAL_TIMEOUT_CYCLES,
     },
     .console = {
-        .instance = CONSOLE_INSTANCE,
-        .input_clock_hz = CONFIG_BOOT_APB_UART_CLOCK,
-        .baud_rate = CONFIG_BOOT_CONSOLE_BAUD_RATE,
-        .timeout_cycles = CONFIG_BOOT_HAL_TIMEOUT_CYCLES,
-        .tx_pin = HAL_GPIO_PIN(CONSOLE_TX_PORT, CONSOLE_TX_PIN,
-                               CONSOLE_FUNCTION, HAL_GPIO_PULL_NONE, 1U),
-        .rx_pin = HAL_GPIO_PIN(CONSOLE_RX_PORT, CONSOLE_RX_PIN,
-                               CONSOLE_FUNCTION, HAL_GPIO_PULL_UP, 1U),
+        .instance = BOOT_BOARD_CONSOLE_INSTANCE,
+        .input_clock_hz = BOOT_BOARD_CONSOLE_INPUT_CLOCK_HZ,
+        .baud_rate = BOOT_BOARD_CONSOLE_BAUD_RATE,
+        .timeout_cycles = HAL_TIMEOUT_CYCLES,
+        .tx_pin = HAL_GPIO_PIN(
+            BOOT_BOARD_CONSOLE_TX_PORT, BOOT_BOARD_CONSOLE_TX_PIN,
+            BOOT_BOARD_CONSOLE_TX_FUNCTION, BOOT_BOARD_CONSOLE_TX_PULL,
+            BOOT_BOARD_CONSOLE_TX_DRIVE),
+        .rx_pin = HAL_GPIO_PIN(
+            BOOT_BOARD_CONSOLE_RX_PORT, BOOT_BOARD_CONSOLE_RX_PIN,
+            BOOT_BOARD_CONSOLE_RX_FUNCTION, BOOT_BOARD_CONSOLE_RX_PULL,
+            BOOT_BOARD_CONSOLE_RX_DRIVE),
     },
     .boot_flash_spi = {
-        .instance = 0U,
-        .chip_select = 0U,
-        .mode = 0U,
-        .input_clock_hz = CONFIG_BOOT_SPI_INPUT_CLOCK,
-        .frequency_hz = CONFIG_BOOT_SPI_FREQUENCY,
-        .timeout_cycles = CONFIG_BOOT_HAL_TIMEOUT_CYCLES,
-        .clock_pin = HAL_GPIO_PIN(HAL_GPIO_PORT_C, 0U, HAL_GPIO_FUNCTION_2,
-                                  HAL_GPIO_PULL_NONE, 2U),
-        .chip_select_pin = HAL_GPIO_PIN(HAL_GPIO_PORT_C, 1U,
-                                        HAL_GPIO_FUNCTION_2,
-                                        HAL_GPIO_PULL_UP, 2U),
-        .mosi_pin = HAL_GPIO_PIN(HAL_GPIO_PORT_C, 2U, HAL_GPIO_FUNCTION_2,
-                                 HAL_GPIO_PULL_NONE, 2U),
-        .miso_pin = HAL_GPIO_PIN(HAL_GPIO_PORT_C, 3U, HAL_GPIO_FUNCTION_2,
-                                 HAL_GPIO_PULL_UP, 2U),
+        .instance = BOOT_BOARD_FLASH_SPI_INSTANCE,
+        .chip_select = BOOT_BOARD_FLASH_SPI_CHIP_SELECT,
+        .mode = BOOT_BOARD_FLASH_SPI_MODE,
+        .input_clock_hz = BOOT_BOARD_FLASH_SPI_INPUT_CLOCK_HZ,
+        .frequency_hz = BOOT_BOARD_FLASH_SPI_FREQUENCY_HZ,
+        .timeout_cycles = HAL_TIMEOUT_CYCLES,
+        .clock_pin = HAL_GPIO_PIN(
+            BOOT_BOARD_FLASH_SPI_CLOCK_PORT, BOOT_BOARD_FLASH_SPI_CLOCK_PIN,
+            BOOT_BOARD_FLASH_SPI_CLOCK_FUNCTION,
+            BOOT_BOARD_FLASH_SPI_CLOCK_PULL,
+            BOOT_BOARD_FLASH_SPI_CLOCK_DRIVE),
+        .chip_select_pin = HAL_GPIO_PIN(
+            BOOT_BOARD_FLASH_SPI_CS_PORT, BOOT_BOARD_FLASH_SPI_CS_PIN,
+            BOOT_BOARD_FLASH_SPI_CS_FUNCTION,
+            BOOT_BOARD_FLASH_SPI_CS_PULL, BOOT_BOARD_FLASH_SPI_CS_DRIVE),
+        .mosi_pin = HAL_GPIO_PIN(
+            BOOT_BOARD_FLASH_SPI_MOSI_PORT, BOOT_BOARD_FLASH_SPI_MOSI_PIN,
+            BOOT_BOARD_FLASH_SPI_MOSI_FUNCTION,
+            BOOT_BOARD_FLASH_SPI_MOSI_PULL,
+            BOOT_BOARD_FLASH_SPI_MOSI_DRIVE),
+        .miso_pin = HAL_GPIO_PIN(
+            BOOT_BOARD_FLASH_SPI_MISO_PORT, BOOT_BOARD_FLASH_SPI_MISO_PIN,
+            BOOT_BOARD_FLASH_SPI_MISO_FUNCTION,
+            BOOT_BOARD_FLASH_SPI_MISO_PULL,
+            BOOT_BOARD_FLASH_SPI_MISO_DRIVE),
     },
 };
 
@@ -104,30 +89,59 @@ const struct hal_platform_config *hal_platform_config_get(void)
     return &platform_config;
 }
 
+uint32_t hal_platform_dram_size_mb(void)
+{
+    return boot_mailbox.dram_size_mb;
+}
+
+static void hal_platform_request_fel(void)
+{
+    boot_mailbox.return_to_fel = FEL_REQUEST_MAGIC;
+    hal_watchdog_restart();
+}
+
 void hal_platform_early_init(void)
 {
-    /* Keep early values local: DRAM-backed .data is not available yet. */
+    uint32_t detected_size_mb;
+
+    /* Keep early values local: the linked platform_config is used only after
+     * relocation, while DRAM-backed .data is not available at this stage.
+     */
     struct hal_clock_config clock = {
-        CONFIG_BOOT_CPU_FREQ,
-        CONFIG_BOOT_VIDEO_PLL_FREQ,
-        OSCILLATOR_HZ,
-        CONFIG_BOOT_HAL_TIMEOUT_CYCLES,
+        BOOT_BOARD_CPU_HZ,
+        BOOT_BOARD_VIDEO_PLL_HZ,
+        BOOT_BOARD_OSCILLATOR_HZ,
+        HAL_TIMEOUT_CYCLES,
     };
     struct hal_dram_config dram = {
-        DRAM_BASE, EXPECTED_DRAM_MB, CONFIG_BOOT_DRAM_FREQ,
-        1U, 1U, 0U, HAL_DRAM_DDR, 16U, 10U, 13U, 4U, 3U,
-        CONFIG_BOOT_HAL_TIMEOUT_CYCLES, &boot_mailbox.dram_size_cache,
+        BOOT_BOARD_DRAM_BASE, BOOT_BOARD_DRAM_CLOCK_HZ,
+        BOOT_BOARD_DRAM_ACCESS_MODE,
+        BOOT_BOARD_DRAM_CHIP_SELECTS, BOOT_BOARD_DRAM_DDR8_REMAP,
+        BOOT_BOARD_DRAM_TYPE, BOOT_BOARD_DRAM_BUS_WIDTH,
+        BOOT_BOARD_DRAM_COLUMN_WIDTH, BOOT_BOARD_DRAM_ROW_WIDTH,
+        BOOT_BOARD_DRAM_BANKS, BOOT_BOARD_DRAM_CAS,
+        HAL_TIMEOUT_CYCLES,
     };
 
     hal_jtag_init();
     if (hal_clock_init(&clock) != HAL_OK)
-        for (;;)
-        {
-        }
-    if (hal_dram_init(&dram, NULL) != HAL_OK)
-        for (;;)
-        {
-        }
+        hal_platform_request_fel();
+    /* hal_dram_init performs a destructive geometry probe before relocation.
+     * Reject 16 MiB and unknown geometries because the shared linker layout is
+     * deliberately defined for the common 32 MiB minimum.
+     */
+    if (hal_dram_init(&dram, &detected_size_mb) != HAL_OK ||
+        (detected_size_mb != SUPPORTED_DRAM_SIZE_32_MB &&
+         detected_size_mb != SUPPORTED_DRAM_SIZE_64_MB))
+    {
+        hal_platform_request_fel();
+        return;
+    }
+
+    /* Publish only a validated capacity. The Application accepts the same
+     * two values and safely falls back to 32 MiB for direct FEL startup.
+     */
+    boot_mailbox.dram_size_mb = detected_size_mb;
 }
 
 void hal_platform_runtime_prepare(void)

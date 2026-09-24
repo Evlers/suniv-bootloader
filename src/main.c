@@ -19,8 +19,38 @@
 #include "boot_mailbox.h"
 #include "image.h"
 #include "flash_partition.h"
+#include "bootloader_version.h"
 
 #define FEL_REQUEST_MAGIC        0xAA55AA55U
+#define BYTES_PER_MIB            (1024U * 1024U)
+
+extern unsigned char __mmu_ttb_address[];
+extern unsigned char __boot_runtime_start[];
+extern unsigned char __boot_runtime_end[];
+
+#ifndef CONFIG_BOOT_USING_PARTITION_TABLE
+static const struct flash_partition fixed_application_partition = {
+    "application",
+    FLASH_PARTITION_TYPE_APP,
+    FLASH_PARTITION_SUBTYPE_FACTORY,
+    FLASH_PARTITION_FLAG_BOOTABLE,
+    CONFIG_BOOT_APPLICATION_OFFSET,
+    CONFIG_BOOT_APPLICATION_MAX_SIZE,
+    CONFIG_BOOT_APPLICATION_LOAD_ADDRESS,
+};
+
+#ifdef CONFIG_BOOT_USING_LOGO
+static const struct flash_partition fixed_logo_partition = {
+    "bootlogo",
+    FLASH_PARTITION_TYPE_DATA,
+    FLASH_PARTITION_SUBTYPE_LOGO,
+    0U,
+    CONFIG_BOOT_LOGO_FLASH_OFFSET,
+    CONFIG_BOOT_LOGO_MAX_SIZE,
+    0U,
+};
+#endif
+#endif
 
 void show_banner (void)
 {
@@ -42,7 +72,8 @@ void show_banner (void)
     kprintf("╚═╝  ╚═╝╚══════╝╚══════╝ ╚══╝╚══╝ ╚═╝╚═╝  ╚═══╝╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝ \r\n");
 
     kprintf("------------------------------------------------\r\n");
-    kprintf("  Allwinner F Series (SUNIV) Bootloader v%s \r\n", CONFIG_BOOT_VERSION_STRING);
+    kprintf("  Allwinner F Series (SUNIV) Bootloader v%s \r\n",
+            BOOTLOADER_VERSION_STRING);
     kprintf("  %s %s     ", __DATE__, __TIME__);
 #if defined(__ARMCC_VERSION)
     kprintf("  ARM CLANG %u", __ARMCC_VERSION);
@@ -75,27 +106,70 @@ static void request_fel_reboot(void)
     hal_watchdog_restart();
 }
 
+static int application_overlaps_boot_runtime(
+    const struct flash_partition *application)
+{
+    /* flash_partition_application_valid() is called first, so this addition
+     * has already been proven not to overflow and to remain inside DRAM. Use
+     * the partition capacity rather than the current image length: the loader
+     * may legally consume any byte in that configured destination range.
+     */
+    uint32_t application_end = application->load_address + application->size;
+    uint32_t boot_start = (uint32_t)__boot_runtime_start;
+    uint32_t boot_end = (uint32_t)__boot_runtime_end;
+
+    return application->load_address < boot_end && boot_start < application_end;
+}
+
+#ifdef CONFIG_BOOT_USING_LOGO
+static int boot_logo_framebuffer_valid(
+    const struct flash_partition *application)
+{
+    uint32_t framebuffer_start = CONFIG_BOOT_FRAMEBUFFER_ADDR;
+    uint32_t framebuffer_size =
+        CONFIG_BOOT_LCD_WIDTH * CONFIG_BOOT_LCD_HEIGHT *
+        (CONFIG_BOOT_LCD_BIT_DEPTH / 8U);
+    uint32_t framebuffer_end;
+    uint32_t application_end = application->load_address + application->size;
+    uint32_t boot_start = (uint32_t)__boot_runtime_start;
+    uint32_t boot_end = (uint32_t)__boot_runtime_end;
+
+    /* Host-side validation catches normal configuration errors. Keep this
+     * runtime guard because the partition table is untrusted flash input and
+     * may select an Application range that was not produced by this build.
+     */
+    if ((framebuffer_start & 1U) != 0U || framebuffer_size == 0U ||
+        framebuffer_start > UINT32_MAX - framebuffer_size)
+        return 0;
+    framebuffer_end = framebuffer_start + framebuffer_size;
+    if ((framebuffer_start < boot_end && boot_start < framebuffer_end) ||
+        (framebuffer_start < application_end &&
+         application->load_address < framebuffer_end))
+        return 0;
+    return 1;
+}
+#endif
+
 int main(void)
 {
-    static const struct hal_mmu_region mmu_regions[] = {
+    uint32_t dram_size_mb = hal_platform_dram_size_mb();
+    uint32_t dram_size = dram_size_mb * BYTES_PER_MIB;
+    struct hal_mmu_region mmu_regions[] = {
         { 0x00000000U, 0x00000000U, 0x80000000U, 0U },
         { 0x80000000U, 0x80000000U, 0x80000000U, 0U },
-#if defined(CONFIG_BOOT_SOC_F1C200S)
-        { 0x80000000U, 0x80000000U, 64U * 1024U * 1024U, 3U },
-#else
-        { 0x80000000U, 0x80000000U, 32U * 1024U * 1024U, 3U },
-#endif
+        { BOOT_BOARD_DRAM_BASE, BOOT_BOARD_DRAM_BASE, dram_size, 3U },
     };
     const struct hal_mmu_config mmu = {
-#if defined(CONFIG_BOOT_SOC_F1C200S)
-        0x83FF0000U,
-#else
-        0x81FF0000U,
-#endif
+        /* The linker keeps the 16 KiB table immediately after the relocated
+         * Bootloader image, rather than reserving an unrelated fixed address.
+         */
+        (uint32_t)__mmu_ttb_address,
         mmu_regions,
         sizeof(mmu_regions) / sizeof(mmu_regions[0]),
     };
+#ifdef CONFIG_BOOT_USING_PARTITION_TABLE
     struct flash_partition_table partition_table;
+#endif
     const struct flash_partition *application;
 #ifdef CONFIG_BOOT_USING_LOGO
     const struct flash_partition *logo;
@@ -105,24 +179,40 @@ int main(void)
     board_init();
     show_banner();
 
+    if (dram_size_mb != 32U && dram_size_mb != 64U)
+    {
+        kprintf("Unsupported DRAM size: %u MiB\r\n", dram_size_mb);
+        request_fel_reboot();
+    }
+    kprintf("Detected DRAM: %u MiB\r\n", dram_size_mb);
+
     if (hal_mmu_init(&mmu) != HAL_OK)
         request_fel_reboot();
 
     if (nor_flash_init() != HAL_OK)
         request_fel_reboot();
-    if (flash_partition_table_load(&partition_table))
+#ifdef CONFIG_BOOT_USING_PARTITION_TABLE
+    if (flash_partition_table_load(&partition_table, BOOT_BOARD_DRAM_BASE,
+                                   dram_size))
     {
         nor_flash_exit();
         request_fel_reboot();
     }
-
+#else
+    application = &fixed_application_partition;
 #ifdef CONFIG_BOOT_USING_LOGO
-    logo = flash_partition_find_subtype(
-        &partition_table, FLASH_LAYOUT_SUBTYPE_LOGO);
-    if (logo != NULL)
-        hal_display_show_boot_logo(logo->offset, logo->size);
+    logo = &fixed_logo_partition;
+#endif
 #endif
 
+#ifdef CONFIG_BOOT_USING_LOGO
+#ifdef CONFIG_BOOT_USING_PARTITION_TABLE
+    logo = flash_partition_find_subtype(
+        &partition_table, FLASH_PARTITION_SUBTYPE_LOGO);
+#endif
+#endif
+
+#ifdef CONFIG_BOOT_USING_PARTITION_TABLE
     application = flash_partition_find_bootable_app(&partition_table);
     if (application == NULL)
     {
@@ -130,6 +220,37 @@ int main(void)
         nor_flash_exit();
         request_fel_reboot();
     }
+#endif
+
+    if (!flash_partition_application_valid(application,
+                                           BOOT_BOARD_DRAM_BASE, dram_size))
+    {
+        kprintf("Application load range is outside detected DRAM\r\n");
+        nor_flash_exit();
+        request_fel_reboot();
+    }
+    /* The partition table is untrusted flash input. A range may be valid DRAM
+     * yet still destroy the Bootloader before it can jump to the Application.
+     */
+    if (application_overlaps_boot_runtime(application))
+    {
+        kprintf("Application load range overlaps Bootloader runtime\r\n");
+        nor_flash_exit();
+        request_fel_reboot();
+    }
+
+#ifdef CONFIG_BOOT_USING_LOGO
+    if (logo != NULL)
+    {
+        if (!boot_logo_framebuffer_valid(application))
+        {
+            kprintf("Boot Logo framebuffer overlaps a live memory range\r\n");
+            nor_flash_exit();
+            request_fel_reboot();
+        }
+        hal_display_show_boot_logo(logo->offset, logo->size);
+    }
+#endif
 
     if (nor_flash_bin_image_loader(application->offset, application->load_address,
                                    application->size, &image_size))

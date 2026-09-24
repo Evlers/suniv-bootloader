@@ -21,13 +21,19 @@ def _config_int(kconf, name):
     return int(_symbol(kconf, name).str_value, 0)
 
 
-def _logo_config(kconf, image_root, max_size):
+def _config_path(kconf, name, root):
+    path = _symbol(kconf, name).str_value.strip()
+    if not path:
+        raise RuntimeError("%s cannot be empty" % name)
+    if not os.path.isabs(path):
+        path = os.path.join(root, path)
+    return os.path.normpath(path)
+
+
+def _logo_config(kconf, image_root, partition_table):
     enabled = kconf.syms.get("BOOT_USING_LOGO")
     if enabled is None or enabled.tri_value != 2:
         return None
-    if max_size is None or max_size <= 0:
-        raise RuntimeError("Boot Logo is enabled but no Logo partition exists")
-
     source = _symbol(kconf, "BOOT_LOGO_IMAGE_PATH").str_value.strip()
     if not source:
         raise RuntimeError("BOOT_LOGO_IMAGE_PATH cannot be empty")
@@ -38,24 +44,48 @@ def _logo_config(kconf, image_root, max_size):
     height = _config_int(kconf, "BOOT_LOGO_IMAGE_HEIGHT")
     lcd_width = _config_int(kconf, "BOOT_LCD_WIDTH")
     lcd_height = _config_int(kconf, "BOOT_LCD_HEIGHT")
+    bit_depth = _config_int(kconf, "BOOT_LCD_BIT_DEPTH")
     if width > lcd_width or height > lcd_height:
         raise RuntimeError(
             "Boot Logo output %dx%d exceeds LCD %dx%d"
             % (width, height, lcd_width, lcd_height)
         )
 
-    return {
+    config = {
         "source": os.path.normpath(source),
         "size": "%dx%d" % (width, height),
-        "max_size": max_size,
+        "framebuffer_address": _config_int(kconf, "BOOT_FRAMEBUFFER_ADDR"),
+        "framebuffer_size": lcd_width * lcd_height * bit_depth // 8,
     }
+    if not partition_table:
+        config.update({
+            "flash_offset": _config_int(kconf, "BOOT_LOGO_FLASH_OFFSET"),
+            "max_size": _config_int(kconf, "BOOT_LOGO_MAX_SIZE"),
+        })
+    return config
 
 
-def _build_config(kconf, paths, image_root, logo_max_size):
-    return {
+def _build_config(kconf, paths, image_root):
+    partition_table = kconf.syms.get("BOOT_USING_PARTITION_TABLE")
+    partition_table = (
+        partition_table is not None and partition_table.tri_value == 2)
+    config = {
         "header": paths["header"],
-        "logo": _logo_config(kconf, image_root, logo_max_size),
+        "board_config_path": _config_path(
+            kconf, "BOOT_BOARD_CONFIG_PATH", image_root),
+        "logo": _logo_config(kconf, image_root, partition_table),
+        "partition_table": partition_table,
     }
+    if not partition_table:
+        config["application"] = {
+            "offset": _config_int(kconf, "BOOT_APPLICATION_OFFSET"),
+            "size": _config_int(kconf, "BOOT_APPLICATION_MAX_SIZE"),
+            "load_address": _config_int(
+                kconf, "BOOT_APPLICATION_LOAD_ADDRESS"),
+        }
+    else:
+        config["application"] = None
+    return config
 
 
 def _register_options(external):
@@ -134,15 +164,15 @@ def configure_bootloader(root, external_defconfig=None, output_root=None):
     return result
 
 
-def load_build_config(root, external_defconfig=None, logo_max_size=None,
-                      output_root=None, image_root=None):
+def load_build_config(root, external_defconfig=None, output_root=None,
+                      image_root=None):
     """Run Bootloader Kconfig integration and return SCons build inputs."""
     root = os.path.abspath(root)
     image_root = os.path.abspath(image_root or root)
     kconf, paths = configure_bootloader(
         root, external_defconfig, output_root=output_root)
     try:
-        return _build_config(kconf, paths, image_root, logo_max_size)
+        return _build_config(kconf, paths, image_root)
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
         print("Invalid Bootloader build configuration: %s" % error)
         Exit(1)

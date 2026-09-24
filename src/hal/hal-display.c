@@ -169,7 +169,7 @@ static void display_config_tcon(void)
     value = CONFIG_BOOT_LCD_VSYNC_FRONT_PORCH + CONFIG_BOOT_LCD_VSYNC_BACK_PORCH +
             CONFIG_BOOT_LCD_VSYNC_PULSE_WIDTH;
     hal_mmio_write32(TCON_BASE + 0x40U, (1U << 31) | ((value & 0x1FU) << 4));
-    value = CONFIG_BOOT_VIDEO_PLL_FREQ / CONFIG_BOOT_LCD_PIXEL_CLOCK_HZ;
+    value = BOOT_BOARD_VIDEO_PLL_HZ / CONFIG_BOOT_LCD_PIXEL_CLOCK_HZ;
     hal_mmio_write32(TCON_BASE + 0x44U, (0xFU << 28) | value);
     hal_mmio_write32(TCON_BASE + 0x48U, ((CONFIG_BOOT_LCD_WIDTH - 1U) << 16) |
                               (CONFIG_BOOT_LCD_HEIGHT - 1U));

@@ -19,12 +19,6 @@ except:
     BOOTLOADER_DEFCONFIG = None
 
 try:
-    Import('BOOTLOADER_FLASH_LAYOUT')
-except:
-    BOOTLOADER_FLASH_LAYOUT = os.path.join(
-        BOOTLOADER_ROOT, 'flash_layout.json')
-
-try:
     Import('BOOTLOADER_OUTPUT_ROOT')
 except:
     BOOTLOADER_OUTPUT_ROOT = os.path.join(BOOTLOADER_ROOT, 'build')
@@ -32,37 +26,26 @@ except:
 sys.path.insert(0, os.path.join(BOOTLOADER_ROOT, 'tools'))
 
 from kconfig.scons import load_build_config
-from image.scons import add_logo_target
-from layout.flash_layout import load_layout
-from layout.scons import add_layout_targets
-
-try:
-    flash_layout = load_layout(
-        BOOTLOADER_FLASH_LAYOUT, image_root=PROJECT_ROOT)
-    bootloader_partition = flash_layout['bootloader']
-    application_partition = flash_layout['application']
-    logo_partition = flash_layout['logo']
-except (OSError, TypeError, ValueError) as error:
-    print('Invalid flash layout: %s' % error)
-    Exit(1)
+from board.board_config import load_board_config
+from board.scons import add_board_target
+from board.validation import validate_build_config
 
 BOOTLOADER_OUTPUT_ROOT = os.path.abspath(BOOTLOADER_OUTPUT_ROOT)
 build_config = load_build_config(
     BOOTLOADER_ROOT, BOOTLOADER_DEFCONFIG,
-    logo_partition['size'] if logo_partition else None,
     output_root=BOOTLOADER_OUTPUT_ROOT, image_root=PROJECT_ROOT)
 BOOT_CONFIG_HEADER = build_config['header']
-BOOT_LINKFLAGS = (
-    ' -Wl,--defsym=BOOTLOADER_IMAGE_MAX_SIZE=0x%08X' %
-    bootloader_partition['size'])
-
-if build_config['logo'] is not None:
-    if logo_partition is None or logo_partition['image_path'] is None:
-        print('Invalid flash layout: enabled Boot Logo has no image path')
-        Exit(1)
-if (build_config['logo'] is None and logo_partition is not None and
-        logo_partition['name'] in flash_layout['flash_sets']['default']):
-    print('Invalid flash layout: default flash set contains a disabled Boot Logo')
+try:
+    # The selected defconfig owns the board-profile path. Parsing, schema
+    # validation, and header generation remain entirely inside Bootloader.
+    board_config = load_board_config(build_config['board_config_path'])
+except (OSError, TypeError, ValueError) as error:
+    print('Invalid Bootloader board configuration: %s' % error)
+    Exit(1)
+try:
+    validate_build_config(board_config, build_config)
+except (KeyError, TypeError, ValueError) as error:
+    print('Invalid Bootloader configuration: %s' % error)
     Exit(1)
 
 BUILD = 'release'
@@ -75,11 +58,11 @@ CCFLAGS   = DEVICE + ' -Wall'
 CXXFLAGS  = CCFLAGS
 BOOTLOADER_MAP = os.path.join(BOOTLOADER_OUTPUT_ROOT, 'bootloader.map')
 BOOTLOADER_ASM = os.path.join(BOOTLOADER_OUTPUT_ROOT, 'bootloader.asm')
-BOOTLOADER_BIN = bootloader_partition['image_path']
+BOOTLOADER_BIN = os.path.join(BOOTLOADER_OUTPUT_ROOT, 'bootloader.bin')
 LINKFLAGS = (DEVICE +
              ' -nostartfiles -Wl,--gc-sections,--print-memory-usage,-Map="' +
              BOOTLOADER_MAP.replace('\\', '/') + '",-cref -T ' +
-             cwd + '/linkscripts/link.ld' + BOOT_LINKFLAGS)
+             cwd + '/linkscripts/link.ld')
 
 if BUILD == 'debug':
     CCFLAGS += ' -O0 -gdwarf-2'
@@ -110,9 +93,8 @@ env = Environment(
 if os.environ.get('RTT_EXEC_PATH'):
     env.PrependENVPath('PATH', os.environ['RTT_EXEC_PATH'])
 
-layout_targets = add_layout_targets(
-    env, flash_layout, BOOTLOADER_OUTPUT_ROOT)
-FLASH_LAYOUT_HEADER = layout_targets['header']
+BOARD_CONFIG_HEADER = add_board_target(
+    env, board_config, BOOTLOADER_OUTPUT_ROOT)
 
 # Get source file and include path
 src  = Glob('./src/*.c')
@@ -136,19 +118,14 @@ path += Glob(cwd + '/include/hal')
 path += Glob(cwd + '/src/drivers/sfud/inc')
 path += Glob(cwd + '/include/service')
 path += [os.path.dirname(BOOT_CONFIG_HEADER)]
-path += [os.path.dirname(str(FLASH_LAYOUT_HEADER))]
+path += [os.path.dirname(str(BOARD_CONFIG_HEADER))]
 CPPDEFINES = ['__ARM32_ARCH__=5']
 
 objects = env.Object(src, CPPPATH=path, CPPDEFINES=CPPDEFINES,
                      CCFLAGS=CCFLAGS +
-                     ' -include autoconf.h -include flash_layout.h')
-env.Depends(objects, [BOOT_CONFIG_HEADER, FLASH_LAYOUT_HEADER])
+                     ' -include autoconf.h -include board_config.h')
+env.Depends(objects, [BOOT_CONFIG_HEADER, BOARD_CONFIG_HEADER])
 program = env.Program('bootloader.elf', objects)
-env.Depends(program, layout_targets['partition_table'])
-
-logo_target = add_logo_target(
-    env, program, build_config['logo'], BOOTLOADER_ROOT,
-    logo_partition['image_path'] if logo_partition else None)
 
 env.AddPostAction('bootloader.elf',
                   '$OBJDUMP -D -S $TARGET > "' + BOOTLOADER_ASM + '"\n')
@@ -168,13 +145,11 @@ env.Clean('bootloader.elf', '../.sconsign.dblite')
 
 bootloader = {
     'program': program,
-    'flash_layout': flash_layout,
-    'layout_header': FLASH_LAYOUT_HEADER,
-    'partitions_header': layout_targets['partitions_header'],
-    'partition_table': layout_targets['partition_table'],
-    'application': application_partition,
-    'logo_target': logo_target[0] if logo_target else None,
+    'board': board_config,
+    'config': build_config,
+    'board_header': BOARD_CONFIG_HEADER,
     'logo_enabled': build_config['logo'] is not None,
+    'output_image': BOOTLOADER_BIN,
 }
 
 Return('bootloader')

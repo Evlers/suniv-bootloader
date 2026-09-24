@@ -10,9 +10,6 @@
 #include <stdint.h>
 #include "hal_common.h"
 
-#define DRAM_SIZE_CACHE_TAG     (((uint32_t)'X') << 24)
-#define DRAM_SIZE_CACHE_MASK    0x00FFFFFFU
-
 enum hal_dram_type
 {
     HAL_DRAM_SDR = 0,
@@ -23,7 +20,6 @@ enum hal_dram_type
 struct hal_dram_config
 {
     uint32_t base;
-    uint32_t expected_size_mb;
     uint32_t clock_hz;
     uint8_t access_mode;
     uint8_t chip_selects;
@@ -35,7 +31,6 @@ struct hal_dram_config
     uint8_t banks;
     uint8_t cas;
     uint32_t timeout_cycles;
-    volatile uint32_t *size_cache;
 };
 
 int hal_dram_init(const struct hal_dram_config *config,

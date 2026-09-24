@@ -6,8 +6,15 @@ ENTRY(_start)
 SRAM_START_ADDRESS = 0x00000000;
 SRAM_SIZE = 32k;            /* Only the low 32 KiB SRAM window is considered reliable */
 
-/* Define address the program runs in DRAM */
+/* The Bootloader enters in SRAM, then copies its loadable image to this DRAM
+ * address. Keeping it inside the lowest 32 MiB supports both detected parts.
+ */
 RUN_ADDRESS = 0x81F80000;   /* offset to DRAM 31.5MB */
+
+/* ARM short-descriptor translation tables contain 4096 32-bit entries and
+ * therefore occupy, and must be aligned to, 16 KiB.
+ */
+MMU_TTB_SIZE = 16k;
 
 /* Define the stack size */
 MIN_STACK_SIZE = 0x100;     /* 256B */
@@ -48,6 +55,18 @@ SECTIONS
     PROVIDE(__spl_end = .);
     PROVIDE(__spl_size = __spl_end - __spl_start);
     PROVIDE(__spl_run_address = RUN_ADDRESS);
+    /* Place the table after the relocated text/data image. BSS and stacks stay
+     * in SRAM and therefore are intentionally not part of __spl_size.
+     */
+    MMU_TTB_ADDRESS = ALIGN(RUN_ADDRESS + __spl_size, MMU_TTB_SIZE);
+    PROVIDE(__mmu_ttb_address = MMU_TTB_ADDRESS);
+    PROVIDE(__boot_runtime_start = RUN_ADDRESS);
+    PROVIDE(__boot_runtime_end = MMU_TTB_ADDRESS + MMU_TTB_SIZE);
+    /* The exported interval is used to reject an Application load range that
+     * would overwrite the executing Bootloader or its active MMU table.
+     */
+    ASSERT(MMU_TTB_ADDRESS + MMU_TTB_SIZE <= 0x82000000,
+           "Bootloader and MMU table exceed minimum supported DRAM")
 
     /* .bss section which is used for uninitialized data */
     .bss (NOLOAD):
@@ -105,5 +124,3 @@ SECTIONS
     . = ALIGN(4);
     _end = . ;
 }
-
-ASSERT(__spl_size <= BOOTLOADER_IMAGE_MAX_SIZE, "bootloader image exceeds configured flash partition")

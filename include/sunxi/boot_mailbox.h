@@ -21,7 +21,7 @@ struct suniv_boot_mailbox
         uint32_t cr;
     } fel_stash;
     uint32_t return_to_fel;
-    uint32_t dram_size_cache;
+    uint32_t dram_size_mb;
 };
 
 extern volatile struct suniv_boot_mailbox boot_mailbox;

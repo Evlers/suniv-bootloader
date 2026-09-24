@@ -21,6 +21,7 @@ struct hal_platform_config
 };
 
 const struct hal_platform_config *hal_platform_config_get(void);
+uint32_t hal_platform_dram_size_mb(void);
 void hal_platform_early_init(void);
 void hal_platform_runtime_prepare(void);
 int hal_platform_init(void);

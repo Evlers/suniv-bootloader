@@ -23,7 +23,7 @@ static void delay_ms(uint32_t milliseconds)
 
     while (milliseconds--)
     {
-        loops = (CONFIG_BOOT_CPU_FREQ / 1000U) / 8U;
+        loops = (BOOT_BOARD_CPU_HZ / 1000U) / 8U;
         while (loops--)
             __asm__ volatile("nop");
     }

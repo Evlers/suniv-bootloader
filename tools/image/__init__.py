@@ -1,1 +1,0 @@
-"""Bootloader image build tools."""

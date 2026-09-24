@@ -22,14 +22,16 @@ tools\sunxi\xfel.exe write 0x81F80000 build\bootloader.bin
 tools\sunxi\xfel.exe exec 0x81F80000
 ```
 
-The standalone feature configuration is defined by `Kconfig`. The tracked
-`defconfig` seeds the local `.config`, and Kconfiglib generates
-`build/generated/autoconf.h` for SCons. All source-level settings use
-`CONFIG_*` macros; no RT-Thread `rtconfig.h` is used. Physical flash partitions
-and the Application load address are intentionally separate from Kconfig and
-come from `flash_layout.json`. Its current `schema_version` is 1. Sizes are
-decimal byte counts; offsets and addresses are hexadecimal strings. Only SCons is supported at
-present; CMake integration is reserved for a later phase.
+The standalone configuration is defined by `Kconfig`. The tracked `defconfig`
+seeds the local `.config`, and Kconfiglib generates
+`build/generated/autoconf.h` for SCons. `CONFIG_BOOT_BOARD_CONFIG_PATH`
+selects the board JSON; relative paths use the top-level SCons project as
+their base. Bootloader parses and validates that file, then generates
+`build/generated/board_config.h`. Product flash
+layout parsing, partition-table generation, Logo conversion, Application
+linking, and flashing belong to the parent product repository. The standalone
+build produces only `build/bootloader.bin`. Only SCons is supported at present;
+CMake integration is reserved for a later phase.
 
 The supported SCons configuration commands are:
 
@@ -45,20 +47,22 @@ Install the Python dependency with
 already available. `RTT_EXEC_PATH` may point to the GNU Arm toolchain;
 `CROSS_COMPILE` may override the default `arm-none-eabi-` prefix.
 
-The Bootloader build reads only its own `BOOT_*` feature settings. A parent
-build supplies a product flash layout explicitly; the Bootloader never loads
-or parses the parent's RT-Thread configuration. After the Bootloader displays
-its logo, the Application initializes the display again during normal startup.
+The Bootloader build reads only its own `BOOT_*` feature settings and board
+configuration. It never loads or parses a parent flash-layout JSON or RT-Thread
+configuration. After the Bootloader displays its logo, the Application
+initializes the display again during normal startup.
 
 ### Hardware abstraction
 
 Bootloader hardware access is exposed through the `include/hal` interfaces.
 Clock, DRAM, GPIO, UART, SPI, NOR flash, MMU, display, interrupt, cache, and
-watchdog users no longer access registers directly. Board defaults live in
-`src/board/hal-platform.c`, while SoC implementations live in `src/hal`;
-peripheral initializers accept configuration
-structures, so products can select instances, pins, rates, memory geometry,
-and polling timeouts at runtime. Kconfig supplies the default product profile.
+watchdog users no longer access registers directly. The generated
+`board_config.h` supplies instances, pins, rates, and DRAM initialization
+geometry to `src/board/hal-platform.c`, while SoC implementations live in
+`src/hal`. DRAM capacity and F1C100S/F1C200S are not compile-time board
+selections: startup accepts the detected 32 or 64 MiB capacity and publishes it
+through the boot mailbox. Display behavior and presentation settings remain in
+Kconfig.
 
 Only `hal_mmio.h` performs volatile memory-mapped I/O. The SUNIV HAL backends
 use that boundary because bare-metal peripheral control ultimately requires
@@ -74,10 +78,11 @@ obligations. The former GPL-tagged local UART implementation has been replaced
 by a runtime-configurable MIT HAL; attribution is retained for the xboot
 initialization sequence on which it is based.
 
-A parent SCons project passes its product defconfig, flash layout, and output
-directory when including the Bootloader. The returned value exposes the
-validated layout and generated artifacts without requiring the parent to load
-Kconfiglib:
+A parent SCons project passes only the Bootloader defconfig and output
+directory. The defconfig selects the board JSON with
+`CONFIG_BOOT_BOARD_CONFIG_PATH`; the returned value exposes the resolved board
+and feature configuration without making the submodule depend on product
+layout internals:
 
 ```python
 bootloader = SConscript(
@@ -87,45 +92,29 @@ bootloader = SConscript(
     exports={
         'BOOTLOADER_DEFCONFIG': os.path.abspath(
             'board/config/bootloader/defconfig'),
-        'BOOTLOADER_FLASH_LAYOUT': os.path.abspath(
-            'board/config/flash_layout.json'),
         'BOOTLOADER_OUTPUT_ROOT': os.path.abspath('build'),
     })
-flash_layout = bootloader['flash_layout']
-application = bootloader['application']
-partition_table = bootloader['partition_table']
+board = bootloader['board']
+config = bootloader['config']
 ```
 
 The included SConscript registers the prefixed `--bootloader-defconfig`,
 `--bootloader-olddefconfig`, `--bootloader-menuconfig`, and
 `--bootloader-savedefconfig` commands and owns all generated-file handling.
 The parent does not import the Bootloader Kconfig Python implementation.
-`flash_layout` contains validated basic Python values and no FEL commands.
-Image paths name final artifacts relative to the top-level SCons project root,
-so a parent can own product-specific outputs without changing this repository.
-`application` supplies the bootable partition's
-load address and size for the parent linker. The same build generates
-`generated/flash_layout.h` plus a CRC-protected, redundant
-`partition-table.bin`. The two independently checksummed copies have explicit
-selection priorities. At runtime the Bootloader validates both copies and
-obtains the Logo and bootable Application locations from the highest-priority
-valid copy; only the partition-table bootstrap location is compiled in.
-
-Partition subtypes are extensible without changing the 48-byte on-flash entry.
-IDs 0 through 15 are standard values (`firmware`, `filesystem`,
-`configuration`, `calibration`, `certificate`, `database`, `resource`,
-`user_data`, `backup`, and `raw` cover common payloads); 16 through 127 are
-reserved for future standard values. A product may declare lower-snake-case
-names in the top-level `custom_subtypes` object with IDs from 128 through 255.
-The generated header exports every standard and custom value as a
-`FLASH_LAYOUT_SUBTYPE_*` macro. Host flashing is selected by partition name and
-`flash_sets`, so subtype does not constrain the input file format.
+With `CONFIG_BOOT_USING_PARTITION_TABLE=y`, the Bootloader reads two table
+copies from the fixed protocol offset `0x0000A000`, validates their headers,
+entries, CRCs, and priorities, and obtains all Application and Logo locations
+from the selected binary table. The table producer and product layout remain
+entirely outside this submodule. With the option disabled, Kconfig supplies the
+fixed Application offset, maximum size, DDR load address, and optional Logo
+offset and maximum size.
 
 ### Boot Logo
 
 `CONFIG_BOOT_USING_LOGO` enables the standalone Bootloader display path. The
 driver accepts an RGB565 `BI_BITFIELDS` BMP that is no larger than the LCD or
-the configured Logo partition. It does not scale images at runtime.
+the runtime partition/Kconfig size. It does not scale images at runtime.
 
 `LCD panel initialization driver` selects the panel-side startup method.
 `Generic RGB panel` is the default: it skips all serial commands and configures
@@ -142,11 +131,9 @@ all six additional PE signals; those pins are shared with other peripherals on
 many F1C100s/F1C200s designs.
 
 Set `CONFIG_BOOT_LOGO_IMAGE_PATH` to a Pillow-supported source image. Relative
-paths are resolved from the top-level SCons project directory; for standalone
-builds this is the Bootloader directory. During a normal SCons build,
-`tools/image/convert_to_rgb565_bmp.py` automatically creates the Logo
-partition's configured final image (standalone default: `build/bootlogo.bmp`)
-using the decimal width and height configured by
+paths are resolved from the top-level SCons project directory. During a parent
+product build, the parent's `tools/image/convert_to_rgb565_bmp.py` creates the
+Logo partition image using the decimal width and height configured by
 `CONFIG_BOOT_LOGO_IMAGE_WIDTH` and `CONFIG_BOOT_LOGO_IMAGE_HEIGHT`. Their
 defaults are 320x180, with `contain` and a black `#000000` background. The
 supplied generic source is `assets/logo/allwinner_boot_logo.png`;
@@ -158,17 +145,16 @@ or validating the BMP, the driver fills the framebuffer with
 `CONFIG_BOOT_LOGO_BACKGROUND_COLOR` (default RGB565 `0x0000`) and cleans the
 D-cache. This prevents a warm reset from briefly scanning the previous frame.
 
-The standalone `flash_layout.json` reserves `0x0000A000` through `0x0000BFFF`
-for two partition-table copies and `0x0000C000` through `0x000FFFFF` for the
-optional Logo. The Application starts at `0x00100000`. A manually provisioned
-device must receive the table as well as the selected images:
+When partition-table loading is enabled, a manually provisioned device must
+receive the parent-generated table as well as the selected images:
 
 ```shell
 tools\sunxi\xfel.exe spinor write 0x0000A000 build\partition-table.bin
 tools\sunxi\xfel.exe spinor write 0x0000C000 build\bootlogo.bmp
 ```
 
-See `tools/image/README.md` for conversion details.
+See the parent product repository's image-tool documentation for conversion
+details.
 
 ### Startup Step
 ```
@@ -178,7 +164,7 @@ See `tools/image/README.md` for conversion details.
             -> Copy the loadable Bootloader image to DDR 0x81F80000
                 -> Continue in DDR and initialize the stacks and BSS
                     -> Initialize the console, MMU, and SPI NOR
-                        -> Validate and select a redundant flash partition table
+                        -> Read the partition table, or use the Kconfig fallback
                             -> Optionally load and display the Boot Logo
                                 -> Locate, validate, and load the bootable Application
                                     -> Clean the data cache and invalidate the instruction cache
@@ -226,7 +212,7 @@ The Bootloader and application share a 32-byte `suniv_boot_mailbox` in the
 | ---: | ---: | --- | --- |
 | `0` | 24 bytes | FEL CPU context | BROM/Bootloader internal |
 | `24` | 4 bytes | `return_to_fel` request | Application to Bootloader |
-| `28` | 4 bytes | tagged `dram_size_cache` in MiB | Bootloader to Application |
+| `28` | 4 bytes | validated `dram_size_mb` | Bootloader to Application |
 
 The RT-Thread application exposes this mailbox through `drv_boot_info`; callers
 do not duplicate or directly access the internal structure:
@@ -254,6 +240,10 @@ MSH_CMD_EXPORT(reboot, reboot the system);
 Use `drv_boot_info_dram_size_mb()` or the `dram_size` shell command to read the
 capacity detected by the Bootloader. A return value of `0` means that the
 mailbox tag is unavailable or invalid.
+
+The Bootloader uses this detected capacity for its MMU map and Application
+load-range validation. A 16 MiB or otherwise unsupported result requests a
+watchdog reboot into BROM FEL before the Bootloader is relocated.
 
 The Bootloader consumes a FEL request at its earliest reset entry, before
 changing clocks, DRAM, SPI, MMU, or display state, and then enters the BROM FEL

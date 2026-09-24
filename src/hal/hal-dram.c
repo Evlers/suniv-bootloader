@@ -318,6 +318,12 @@ static uint32_t dram_get_dram_size(struct dram_para_t * para)
     para->row_width = rowflag;
     dram_para_setup(para);
     dram_scan_readpipe(para);
+    /* Detect address-line aliasing rather than trusting a chip name. With a
+     * 9-bit column address, the 0x200 and 0x600 test windows resolve to the
+     * same physical cells, so the second pattern replaces the first one.
+     * This probe is destructive and is safe only during early boot, before
+     * any Application data exists in DRAM.
+     */
     for(i = 0; i < 32; i++)
     {
         hal_mmio_write32(para->base + 0x200U + i * 4U, 0x11111111U);
@@ -351,6 +357,11 @@ static uint32_t dram_get_dram_size(struct dram_para_t * para)
         addr1 = para->base + 0x00200000U;
         addr2 = para->base + 0x00600000U;
     }
+    /* Repeat the alias test at a row-address boundary. Aliasing selects a
+     * 12-bit row; distinct patterns select a 13-bit row. Together with the
+     * detected column width this distinguishes the supported 16/32/64 MiB
+     * geometries without an F1C100S/F1C200S compile-time choice.
+     */
     for(i = 0; i < 32; i++)
     {
         hal_mmio_write32(addr1 + i * 4U, 0x33333333U);
@@ -500,13 +511,11 @@ int hal_dram_init(const struct hal_dram_config *config,
          config->bus_width != 32U) ||
         (config->banks != 4U && config->banks != 8U) ||
         config->chip_selects == 0U || config->chip_selects > 2U ||
-        config->timeout_cycles == 0U || config->type > HAL_DRAM_MDDR ||
-        (config->size_cache != NULL &&
-         ((uintptr_t)config->size_cache & (sizeof(uint32_t) - 1U)) != 0U))
+        config->timeout_cycles == 0U || config->type > HAL_DRAM_MDDR)
         return HAL_INVALID;
 
     para.base = config->base;
-    para.size = config->expected_size_mb;
+    para.size = 0U;
     para.clk = config->clock_hz / 1000000U;
     para.access_mode = config->access_mode;
     para.cs_num = config->chip_selects;
@@ -521,11 +530,6 @@ int hal_dram_init(const struct hal_dram_config *config,
 
     if(dram_init(&para))
     {
-        /* Retain only the detected capacity. A warm reset can preserve this
-         * value while resetting the DRAM controller itself. */
-        if (config->size_cache != NULL)
-            *config->size_cache = DRAM_SIZE_CACHE_TAG |
-                                  (para.size & DRAM_SIZE_CACHE_MASK);
         if (detected_size_mb)
             *detected_size_mb = para.size;
         return HAL_OK;

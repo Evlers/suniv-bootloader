@@ -22,12 +22,12 @@ tools\sunxi\xfel.exe write 0x81F80000 build\bootloader.bin
 tools\sunxi\xfel.exe exec 0x81F80000
 ```
 
-独立功能配置以 `Kconfig` 为唯一符号定义。版本库中的 `defconfig` 用于生成本地
-`.config`，Kconfiglib 为 SCons 生成 `build/generated/autoconf.h`。源码配置统一使用
-`CONFIG_*` 宏，不依赖 RT-Thread 的 `rtconfig.h`。物理 Flash 分区和 Application 装载
-地址与 Kconfig 有意分离，统一来自 `flash_layout.json`。当前 `schema_version` 为 1；
-JSON 中容量使用十进制字节数，
-偏移和地址使用十六进制字符串。当前只支持 SCons，CMake 集成留待后续阶段扩展。
+独立配置由 `Kconfig` 定义。版本库中的 `defconfig` 用于生成本地 `.config`，
+Kconfiglib 为 SCons 生成 `build/generated/autoconf.h`。`CONFIG_BOOT_BOARD_CONFIG_PATH`
+选择板级 JSON，相对路径以顶层 SCons 工程为基准。Bootloader 解析并校验该文件，然后生成
+`build/generated/board_config.h`。产品 Flash 布局解析、分区表生成、Logo 转换、
+Application 链接及烧录均属于上层产品仓库。独立构建只生成 `build/bootloader.bin`。
+当前只支持 SCons，CMake 集成留待后续阶段扩展。
 
 SCons 提供以下配置命令：
 
@@ -43,25 +43,26 @@ scons --savedefconfig
 `RTT_EXEC_PATH` 指定 GNU Arm 工具链目录，也可以用 `CROSS_COMPILE` 修改默认的
 `arm-none-eabi-` 前缀。
 
-Bootloader 构建只读取自己的 `BOOT_*` 功能配置。上层构建显式传入产品 Flash 布局；
-Bootloader 不会加载或解析上层 RT-Thread 配置。Bootloader 显示 Logo 后，Application
-在正常启动流程中重新初始化显示。
+Bootloader 构建只读取自己的 `BOOT_*` 功能配置和板级配置，不会加载或解析上层的
+Flash layout JSON 或 RT-Thread 配置。Bootloader 显示 Logo 后，Application 在正常
+启动流程中重新初始化显示。
 
 ### HAL 硬件抽象层
 
 Bootloader 的硬件访问统一通过 `include/hal` 接口完成。时钟、DRAM、GPIO、
 UART、SPI、NOR Flash、MMU、显示、中断、Cache 和看门狗的上层调用不再直接
-访问寄存器。板级默认配置集中在 `src/board/hal-platform.c`，SoC 实现位于
-`src/hal`；外设初始化函数接收
-配置结构体，可在运行时选择实例、引脚、频率、内存参数和轮询超时；Kconfig 负责
-提供产品默认值。
+访问寄存器。生成的 `board_config.h` 向 `src/board/hal-platform.c` 提供实例、引脚、
+频率和 DRAM 初始化参数，SoC 实现位于 `src/hal`。DRAM 容量以及 F1C100S/F1C200S
+不再作为编译期板级选择；启动时只接受探测到的 32 或 64 MiB，并通过启动邮箱发布。
+显示行为和显示参数继续由 Kconfig 管理。
 
 只有 `hal_mmio.h` 执行必要的 volatile MMIO。部分 SUNIV 底层算法仍基于 xboot 的
 MIT 许可代码，相关文件保留了原版权与许可声明；改名或重构不会消除这些义务。
 原 GPL UART 实现已替换为基于 DW APB UART 寄存器语义重新实现的 MIT HAL。
 
-上层 SCons 项目在引用 Bootloader 时传入产品 defconfig、Flash 布局和输出目录。返回值
-公开校验后的布局及生成物，上层不需要加载 Kconfiglib：
+上层 SCons 项目在引用 Bootloader 时只传入 defconfig 和输出目录；defconfig 再通过
+`CONFIG_BOOT_BOARD_CONFIG_PATH` 选择板级 JSON。返回值公开解析后的板级与功能配置，
+不让子模块依赖产品布局的内部结构：
 
 ```python
 bootloader = SConscript(
@@ -71,35 +72,23 @@ bootloader = SConscript(
     exports={
         'BOOTLOADER_DEFCONFIG': os.path.abspath(
             'board/config/bootloader/defconfig'),
-        'BOOTLOADER_FLASH_LAYOUT': os.path.abspath(
-            'board/config/flash_layout.json'),
         'BOOTLOADER_OUTPUT_ROOT': os.path.abspath('build'),
     })
-flash_layout = bootloader['flash_layout']
-application = bootloader['application']
-partition_table = bootloader['partition_table']
+board = bootloader['board']
+config = bootloader['config']
 ```
 
 该 SConscript 会自行注册带 `--bootloader-` 前缀的四个配置命令，并负责 Kconfiglib 调用
-和生成文件管理；上层项目不需要导入 Bootloader 的 Kconfig Python 实现。
-`flash_layout` 只包含校验后的基础 Python 值，不包含 FEL 命令。镜像路径相对 SCons 顶层
-工程根目录，因此上层可以持有产品专用输出而无需修改本仓库。`application` 提供 bootable
-分区的装载地址和容量，供上层链接使用。同一次构建还会生成
-`generated/flash_layout.h` 以及带 CRC 的双副本 `partition-table.bin`。两个独立校验的
-副本带有明确选择优先级。运行时 Bootloader 校验两个副本并从优先级最高的有效表中取得
-Logo 和 bootable Application 位置；只有分区表自身的引导位置会编译进程序。
-
-分区 subtype 可以在不改变片上 48 字节表项的前提下扩展。`0..15` 是标准值，已覆盖
-`firmware`、`filesystem`、`configuration`、`calibration`、`certificate`、`database`、
-`resource`、`user_data`、`backup` 和 `raw` 等通用数据；`16..127` 留作后续标准扩展。
-产品可以在顶层 `custom_subtypes` 中为 lower_snake_case 名称分配 `128..255`，生成头会为
-标准和自定义值统一生成 `FLASH_LAYOUT_SUBTYPE_*` 宏。主机烧录由分区名和 `flash_sets`
-决定，因此 subtype 不限制待烧录文件格式。
+和生成文件管理；上层项目不需要导入 Bootloader 的 Kconfig Python 实现。启用
+`CONFIG_BOOT_USING_PARTITION_TABLE` 时，Bootloader 从固定协议偏移 `0x0000A000` 读取
+两个表副本，校验表头、表项、CRC 和优先级，并完全从选中的二进制表取得 Application
+与 Logo 的位置。分区表生成器和产品布局都在子模块之外。关闭该选项时，Application
+偏移、最大容量、DDR 加载地址以及可选 Logo 的偏移和最大容量由 Kconfig 提供。
 
 ### 启动 Logo
 
 `CONFIG_BOOT_USING_LOGO` 用于启用 Bootloader 自己的显示流程。驱动只接受不超过 LCD
-分辨率及 Logo 分区容量的 RGB565 `BI_BITFIELDS` BMP，运行时不缩放图片。
+分辨率及运行期分区/Kconfig 容量的 RGB565 `BI_BITFIELDS` BMP，运行时不缩放图片。
 
 `LCD panel initialization driver` 用于选择面板侧的初始化方式。默认的
 `Generic RGB panel` 不发送任何串行命令，只配置显示控制器、并行 RGB 引脚、
@@ -113,10 +102,9 @@ CS/SCK/SDA 引脚发送现有三线串行初始化序列。两种选择继续共
 PE 信号时才能选择 24-bit；这些引脚在很多 F1C100s/F1C200s 设计中会与其他外设复用。
 
 通过 `CONFIG_BOOT_LOGO_IMAGE_PATH` 指定 Pillow 支持的源图片；相对路径以顶层 SCons
-工程目录为基准，独立构建时该目录就是 Bootloader 目录。正常 SCons 构建会自动调用
-`tools/image/convert_to_rgb565_bmp.py`，按照
+工程目录为基准。上层产品构建调用自身的 `tools/image/convert_to_rgb565_bmp.py`，按照
 `CONFIG_BOOT_LOGO_IMAGE_WIDTH` 和 `CONFIG_BOOT_LOGO_IMAGE_HEIGHT` 配置的十进制宽高生成
-Logo 分区配置的最终镜像（独立构建默认是 `build/bootlogo.bmp`）。默认尺寸为 320x180，
+Logo 分区镜像。默认尺寸为 320x180，
 缩放策略为 `contain`，背景为纯黑
 `#000000`。随 Bootloader 提供的通用源图片为
 `assets/logo/allwinner_boot_logo.png`；产品专用源文件由上层产品仓库持有。
@@ -125,16 +113,14 @@ Logo 分区配置的最终镜像（独立构建默认是 `build/bootlogo.bmp`）
 Center。读取和校验 BMP 前，驱动先用 `CONFIG_BOOT_LOGO_BACKGROUND_COLOR` 填充显存
 （默认 RGB565 `0x0000`），随后 clean D-cache，避免热复位时短暂扫描到复位前的画面。
 
-独立 `flash_layout.json` 将 `0x0000A000` 到 `0x0000BFFF` 用于两个分区表副本，
-`0x0000C000` 到 `0x000FFFFF` 用于可选 Logo，Application 从 `0x00100000` 开始。
-手工初始化设备时必须同时写入分区表及选定镜像：
+启用分区表读取时，手工初始化设备必须同时写入上层生成的分区表及选定镜像：
 
 ```shell
 tools\sunxi\xfel.exe spinor write 0x0000A000 build\partition-table.bin
 tools\sunxi\xfel.exe spinor write 0x0000C000 build\bootlogo.bmp
 ```
 
-转换细节见 `tools/image/README.md`。
+转换细节见上层产品仓库的图片工具文档。
 
 ### 启动步骤
 ```
@@ -144,7 +130,7 @@ tools\sunxi\xfel.exe spinor write 0x0000C000 build\bootlogo.bmp
             -> 将 Bootloader 可加载部分复制到 DDR 0x81F80000
                 -> 跳转到 DDR 中继续执行，并初始化栈和 BSS
                     -> 初始化串口、MMU 和 SPI NOR
-                        -> 校验并选择冗余 Flash 分区表
+                        -> 读取 Flash 分区表，或使用 Kconfig 固定配置
                             -> 可选地读取并显示 Boot Logo
                                 -> 定位、校验并加载 bootable Application
                                     -> 清理数据 Cache、失效指令 Cache
@@ -189,7 +175,7 @@ Bootloader 与 Application 通过 `.boot_mailbox` 中固定 32 字节的
 | ---: | ---: | --- | --- |
 | `0` | 24 字节 | FEL CPU 上下文 | BROM/Bootloader 内部 |
 | `24` | 4 字节 | `return_to_fel` 请求 | Application 到 Bootloader |
-| `28` | 4 字节 | 带标签的 `dram_size_cache`，单位 MiB | Bootloader 到 Application |
+| `28` | 4 字节 | 已校验的 `dram_size_mb`，单位 MiB | Bootloader 到 Application |
 
 RT-Thread Application 通过 `drv_boot_info` 访问邮箱，不应复制或直接访问内部结构：
 
@@ -215,6 +201,9 @@ MSH_CMD_EXPORT(reboot, reboot the machine);
 
 Application 可调用 `drv_boot_info_dram_size_mb()`，也可在控制台执行 `dram_size`，
 读取 Bootloader 检测到的 DRAM 容量。返回 `0` 表示邮箱标签不存在或无效。
+
+Bootloader 使用该探测容量建立 MMU 映射并校验 Application 装载范围。若探测到
+16 MiB 或其他不支持的容量，则在 Bootloader 搬移前请求看门狗复位并进入 BROM FEL。
 
 Bootloader 在复位入口最早阶段消费 FEL 请求，在修改时钟、DRAM、SPI、MMU 或显示
 状态之前进入 BROM FEL。Bootloader 完成硬件初始化后不要直接调用 `return_to_fel`。
