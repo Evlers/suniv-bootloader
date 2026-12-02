@@ -5,8 +5,14 @@ from SCons.Script import Dir, SConscript
 
 BOOTLOADER_ROOT = Dir('#').abspath
 BOOTLOADER_OUTPUT_ROOT = os.path.join(BOOTLOADER_ROOT, 'build')
-SConscript('SConscript', variant_dir='build', duplicate=False,
-           exports={
-               'BOOTLOADER_ROOT': BOOTLOADER_ROOT,
-               'BOOTLOADER_OUTPUT_ROOT': BOOTLOADER_OUTPUT_ROOT,
-           })
+exports = {
+    'BOOTLOADER_ROOT': BOOTLOADER_ROOT,
+    'BOOTLOADER_OUTPUT_ROOT': BOOTLOADER_OUTPUT_ROOT,
+}
+bootloader_defconfig = os.environ.get('BOOTLOADER_DEFCONFIG')
+if bootloader_defconfig:
+    if not os.path.isabs(bootloader_defconfig):
+        bootloader_defconfig = os.path.abspath(
+            os.path.join(BOOTLOADER_ROOT, bootloader_defconfig))
+    exports['BOOTLOADER_DEFCONFIG'] = bootloader_defconfig
+SConscript('SConscript', variant_dir='build', duplicate=False, exports=exports)

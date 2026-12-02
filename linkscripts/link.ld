@@ -36,7 +36,7 @@ SECTIONS
         PROVIDE(__image_start = .);
         PROVIDE(__spl_start = .);
         KEEP(*(.boot0_head))                /* Boot header information */
-        *spl_start.o (.text .text.*)        /* Startup code */
+        *spl_start* (.text .text.*)         /* Startup code, any object suffix */
         *(.text .text.*)                    /* remaining code */
         *(.note.gnu.build-id)
     } > sram

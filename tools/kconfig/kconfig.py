@@ -79,6 +79,112 @@ def save_outputs(kconf, paths):
     kconf.write_autoconf(paths["header"])
 
 
+def symbol(kconf, name):
+    result = kconf.syms.get(name)
+    if result is None:
+        raise KconfigError("%s is not defined" % name)
+    return result
+
+
+def config_int(kconf, name):
+    return int(symbol(kconf, name).str_value, 0)
+
+
+def resolve_path(path, roots):
+    """Resolve a relative path against the profile directory, then fallback roots.
+
+    The defconfig directory is the profile root: a profile can keep its
+    board.json and Logo next to the defconfig and move as a unit. Fall back to
+    the additional roots for callers that build from a separate output tree.
+    """
+    path = path.strip()
+    if not path:
+        raise ValueError("path cannot be empty")
+    if os.path.isabs(path):
+        return os.path.normpath(path)
+
+    unique_roots = []
+    for root in roots:
+        root = os.path.abspath(root)
+        if root not in unique_roots:
+            unique_roots.append(root)
+    for root in unique_roots:
+        candidate = os.path.normpath(os.path.join(root, path))
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.normpath(os.path.join(unique_roots[0], path))
+
+
+def config_path(kconf, name, roots):
+    path = symbol(kconf, name).str_value.strip()
+    if not path:
+        raise KconfigError("%s cannot be empty" % name)
+    return resolve_path(path, roots)
+
+
+def logo_config(kconf, roots, partition_table):
+    enabled = kconf.syms.get("BOOT_USING_LOGO")
+    if enabled is None or enabled.tri_value != 2:
+        return None
+
+    source = symbol(kconf, "BOOT_LOGO_IMAGE_PATH").str_value.strip()
+    if not source:
+        raise KconfigError("BOOT_LOGO_IMAGE_PATH cannot be empty")
+    source = resolve_path(source, roots)
+
+    width = config_int(kconf, "BOOT_LOGO_IMAGE_WIDTH")
+    height = config_int(kconf, "BOOT_LOGO_IMAGE_HEIGHT")
+    lcd_width = config_int(kconf, "BOOT_LCD_WIDTH")
+    lcd_height = config_int(kconf, "BOOT_LCD_HEIGHT")
+    bit_depth = config_int(kconf, "BOOT_LCD_BIT_DEPTH")
+    if width > lcd_width or height > lcd_height:
+        raise KconfigError(
+            "Boot Logo output %dx%d exceeds LCD %dx%d"
+            % (width, height, lcd_width, lcd_height))
+
+    config = {
+        "source": os.path.normpath(source),
+        "size": "%dx%d" % (width, height),
+        "framebuffer_address": config_int(kconf, "BOOT_FRAMEBUFFER_ADDR"),
+        "framebuffer_size": lcd_width * lcd_height * bit_depth // 8,
+    }
+    if not partition_table:
+        config.update({
+            "flash_offset": config_int(kconf, "BOOT_LOGO_FLASH_OFFSET"),
+            "max_size": config_int(kconf, "BOOT_LOGO_MAX_SIZE"),
+        })
+    return config
+
+
+def build_config(kconf, paths, image_root):
+    """Resolve Kconfig into the build inputs shared by SCons and CMake.
+
+    The defconfig directory is the profile root. Relative board and Logo paths
+    are resolved there first, then under image_root as a fallback.
+    """
+    partition_table = kconf.syms.get("BOOT_USING_PARTITION_TABLE")
+    partition_table = (
+        partition_table is not None and partition_table.tri_value == 2)
+    roots = [os.path.dirname(paths["defconfig"]), image_root]
+    config = {
+        "header": paths["header"],
+        "board_config_path": config_path(
+            kconf, "BOOT_BOARD_CONFIG_PATH", roots),
+        "logo": logo_config(kconf, roots, partition_table),
+        "partition_table": partition_table,
+    }
+    if not partition_table:
+        config["application"] = {
+            "offset": config_int(kconf, "BOOT_APPLICATION_OFFSET"),
+            "size": config_int(kconf, "BOOT_APPLICATION_MAX_SIZE"),
+            "load_address": config_int(
+                kconf, "BOOT_APPLICATION_LOAD_ADDRESS"),
+        }
+    else:
+        config["application"] = None
+    return config
+
+
 def _run_menuconfig(kconf, paths):
     try:
         import menuconfig
@@ -94,7 +200,7 @@ def _run_menuconfig(kconf, paths):
     try:
         # The frontend resolves its save path from KCONFIG_CONFIG when the UI
         # starts. Keep the explicit Bootloader paths active for the complete
-        # session so a parent project can never receive the generated file.
+        # session so a surrounding build cannot redirect the generated file.
         os.environ["srctree"] = paths["root"]
         os.environ["KCONFIG_CONFIG"] = paths["config"]
         menuconfig.menuconfig(kconf)
@@ -107,7 +213,7 @@ def _run_menuconfig(kconf, paths):
 
 
 def run_command(command, root, config_path=None, defconfig_path=None,
-                generated_dir=None):
+                generated_dir=None, overrides=None):
     if command not in COMMANDS:
         raise KconfigError("unsupported Kconfig command: %s" % command)
 
@@ -115,6 +221,10 @@ def run_command(command, root, config_path=None, defconfig_path=None,
     kconf, paths = load_configuration(
         root, config_path=config_path, defconfig_path=defconfig_path,
         generated_dir=generated_dir, prefer_config=prefer_config)
+
+    if overrides:
+        for name, value in overrides.items():
+            symbol(kconf, name).set_value(value)
 
     if command == "menuconfig":
         _run_menuconfig(kconf, paths)
