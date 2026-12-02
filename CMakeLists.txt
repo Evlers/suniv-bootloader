@@ -58,8 +58,9 @@ if(NOT BOOTLOADER_PYTHON)
 endif()
 message(STATUS "Bootloader Python: ${BOOTLOADER_PYTHON}")
 
+set(BOOTLOADER_LAUNCH_DIR "$ENV{PWD}")
 set(BOOTLOADER_DEFCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/defconfig"
-    CACHE FILEPATH "Kconfig defconfig seed")
+    CACHE STRING "Kconfig defconfig seed")
 set(BOOTLOADER_BOARD_CONFIG ""
     CACHE FILEPATH "Board JSON; empty uses BOOT_BOARD_CONFIG_PATH")
 set(BOOTLOADER_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated"
@@ -77,9 +78,18 @@ if(NOT BOOTLOADER_CONFIG_COMMAND MATCHES "^(defconfig|olddefconfig)$")
 endif()
 
 if(BOOTLOADER_DEFCONFIG AND NOT IS_ABSOLUTE "${BOOTLOADER_DEFCONFIG}")
-  set(BOOTLOADER_DEFCONFIG
-      "${CMAKE_CURRENT_SOURCE_DIR}/${BOOTLOADER_DEFCONFIG}"
-      CACHE FILEPATH "" FORCE)
+  # Prefer the directory where CMake was invoked, then the source directory.
+  set(_bootloader_defconfig
+      "${CMAKE_CURRENT_SOURCE_DIR}/${BOOTLOADER_DEFCONFIG}")
+  if(NOT "${BOOTLOADER_LAUNCH_DIR}" STREQUAL "")
+    if(EXISTS "${BOOTLOADER_LAUNCH_DIR}/${BOOTLOADER_DEFCONFIG}")
+      set(_bootloader_defconfig
+          "${BOOTLOADER_LAUNCH_DIR}/${BOOTLOADER_DEFCONFIG}")
+    endif()
+  endif()
+  get_filename_component(BOOTLOADER_DEFCONFIG
+      "${_bootloader_defconfig}" ABSOLUTE)
+  unset(_bootloader_defconfig)
 endif()
 if(BOOTLOADER_BOARD_CONFIG AND NOT IS_ABSOLUTE "${BOOTLOADER_BOARD_CONFIG}")
   set(BOOTLOADER_BOARD_CONFIG
@@ -92,6 +102,9 @@ set(_configure_args
   --defconfig "${BOOTLOADER_DEFCONFIG}"
   --config "${BOOTLOADER_CONFIG}"
   --generated-dir "${BOOTLOADER_GENERATED_DIR}")
+if(NOT "${BOOTLOADER_LAUNCH_DIR}" STREQUAL "")
+  list(APPEND _configure_args --launch-dir "${BOOTLOADER_LAUNCH_DIR}")
+endif()
 if(BOOTLOADER_BOARD_CONFIG)
   list(APPEND _configure_args --board-config "${BOOTLOADER_BOARD_CONFIG}")
 endif()

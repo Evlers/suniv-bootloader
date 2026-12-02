@@ -156,16 +156,19 @@ def logo_config(kconf, roots, partition_table):
     return config
 
 
-def build_config(kconf, paths, image_root):
+def build_config(kconf, paths, image_root, launch_root=None):
     """Resolve Kconfig into the build inputs shared by SCons and CMake.
 
     The defconfig directory is the profile root. Relative board and Logo paths
-    are resolved there first, then under image_root as a fallback.
+    are resolved there first, then under the launch and image roots.
     """
     partition_table = kconf.syms.get("BOOT_USING_PARTITION_TABLE")
     partition_table = (
         partition_table is not None and partition_table.tri_value == 2)
-    roots = [os.path.dirname(paths["defconfig"]), image_root]
+    roots = [os.path.dirname(paths["defconfig"])]
+    if launch_root:
+        roots.append(launch_root)
+    roots.append(image_root)
     config = {
         "header": paths["header"],
         "board_config_path": config_path(

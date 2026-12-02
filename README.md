@@ -13,7 +13,8 @@ SCons and CMake are both supported and share the same `Kconfig`, `defconfig`
 and board profile.
 
 SCons reads the root `defconfig` by default; set `BOOTLOADER_DEFCONFIG` in the
-environment to select another profile.
+environment to select another profile. A relative `BOOTLOADER_DEFCONFIG`
+resolves from the SCons launch directory, then from the source directory.
 
 With SCons, from this directory:
 
@@ -42,29 +43,31 @@ cmake --build build
 
 `CROSS_COMPILE` is optional when `arm-none-eabi-*` is already in `PATH`.
 
-The CMake build produces `build/bootloader.bin`, `bootloader.elf`,
-`bootloader.map` and `bootloader.asm`. `CROSS_COMPILE` selects the GNU Arm
-prefix; without it, `arm-none-eabi-*` must be in `PATH`.
+The build produces `build/bootloader.bin`, `bootloader.elf`, `bootloader.map`
+and `bootloader.asm`.
 
-The configuration is defined by `Kconfig` for both build systems. The tracked
-`defconfig` seeds the build-local `.config`; Kconfiglib generates
+The tracked `defconfig` seeds the build-local `.config`; Kconfiglib generates
 `build/generated/autoconf.h` and the board parser generates
 `build/generated/board_config.h`. `CONFIG_BOOT_BOARD_CONFIG_PATH` selects the
-board JSON; relative paths use the defconfig directory first, then the
-top-level project directory. The default `board.json` is the MangoPi R3
-profile (UART1 PA2/PA3, SPI0 PC0-PC3). Flash layout parsing, partition-table
-generation, Logo conversion, application linking, and flashing are separate
-steps; the standalone build produces only `build/bootloader.bin`.
+board JSON. Relative board and Logo paths use the defconfig directory first,
+then the command execution directory, then the top-level project directory.
+The default `board.json` is the MangoPi R3 profile (UART1 PA2/PA3, SPI0
+PC0-PC3). Flash layout parsing, partition-table generation, Logo conversion,
+application linking, and flashing are separate steps; the standalone build
+produces only `build/bootloader.bin`.
 
 CMake options:
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `BOOTLOADER_DEFCONFIG` | `defconfig` | Kconfig defconfig seed; its directory is the profile root |
+| `BOOTLOADER_DEFCONFIG` | `defconfig` | Kconfig defconfig seed |
 | `BOOTLOADER_BOARD_CONFIG` | empty | override the Kconfig board JSON |
 | `BOOTLOADER_CONFIG_COMMAND` | `olddefconfig` | `defconfig` or `olddefconfig` at configure time |
 | `BOOTLOADER_PYTHON` | auto | interpreter providing kconfiglib |
 | `CMAKE_BUILD_TYPE` | `Release` | `Release` (`-O3`) or `Debug` |
+
+Relative `BOOTLOADER_DEFCONFIG` paths resolve from the directory where CMake is
+invoked, then from the source directory.
 
 Install Kconfiglib with
 `python3 -m pip install -r tools/kconfig/requirements.txt` when it is not
@@ -87,10 +90,8 @@ file (or use `BOOTLOADER_CONFIG_COMMAND=defconfig`) to re-seed from
 `defconfig`.
 
 A board integration can supply a profile (`defconfig` plus its board JSON)
-outside this repository. Relative board and Logo paths resolve from the
-defconfig directory first, then from the top-level project directory. The
-profile selects a fixed application offset and the container image format; any
-raw application image can use it.
+outside this repository. The profile selects a fixed application offset and the
+container image format; any raw application image can use it.
 
 With SCons:
 
@@ -197,9 +198,9 @@ all six additional PE signals; those pins are shared with other peripherals on
 many F1C100s/F1C200s designs.
 
 Set `CONFIG_BOOT_LOGO_IMAGE_PATH` to a Pillow-supported source image. Relative
-paths are resolved from the defconfig directory first, then the top-level
-project directory. Convert the source to an RGB565 `BI_BITFIELDS` BMP with any
-Pillow-based script, using the decimal width and height configured by
+logo paths use the same resolution order as `CONFIG_BOOT_BOARD_CONFIG_PATH`.
+Convert the source to an RGB565 `BI_BITFIELDS` BMP with any Pillow-based
+script, using the decimal width and height configured by
 `CONFIG_BOOT_LOGO_IMAGE_WIDTH` and `CONFIG_BOOT_LOGO_IMAGE_HEIGHT`. Their
 defaults are 320x180, with `contain` and a black `#000000` background. The
 supplied generic source is `assets/logo/allwinner_boot_logo.png`.

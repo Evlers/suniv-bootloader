@@ -12,7 +12,8 @@
 同时支持 SCons 和 CMake，两者共用同一套 `Kconfig`、`defconfig` 和板级配置。
 
 SCons 默认读取根目录 `defconfig`；可以通过环境变量 `BOOTLOADER_DEFCONFIG`
-选择其他 profile。
+选择其他 profile。相对的 `BOOTLOADER_DEFCONFIG` 先以 SCons 执行目录为基准，
+再回退到源码目录。
 
 使用 SCons，在本目录执行：
 
@@ -41,27 +42,28 @@ cmake --build build
 
 `arm-none-eabi-*` 已在 `PATH` 中时可以省略 `CROSS_COMPILE`。
 
-CMake 构建产物为 `build/bootloader.bin`、`bootloader.elf`、`bootloader.map` 和
-`bootloader.asm`。`CROSS_COMPILE` 指定 GNU Arm 前缀；未设置时要求
-`arm-none-eabi-*` 在 `PATH` 中。
+构建产物为 `build/bootloader.bin`、`bootloader.elf`、`bootloader.map` 和
+`bootloader.asm`。
 
-配置由 `Kconfig` 定义，两种构建系统共用。版本库中的 `defconfig` 作为构建目录内
-`.config` 的种子，Kconfiglib 生成 `build/generated/autoconf.h`，板级解析器生成
+版本库中的 `defconfig` 作为构建目录内 `.config` 的种子，Kconfiglib 生成
+`build/generated/autoconf.h`，板级解析器生成
 `build/generated/board_config.h`。`CONFIG_BOOT_BOARD_CONFIG_PATH` 选择板级
-JSON，相对路径先以 defconfig 所在目录为基准，再回退到顶层工程目录。默认
-`board.json` 是 MangoPi R3 配置（UART1 PA2/PA3、SPI0 PC0-PC3）。Flash 布局
-解析、分区表生成、Logo 转换、Application 链接及烧录是独立步骤；独立构建只
-生成 `build/bootloader.bin`。
+JSON。板级和 Logo 的相对路径先以 defconfig 所在目录为基准，再回退到
+命令执行目录，最后回退到顶层工程目录。默认 `board.json` 是 MangoPi R3 配置
+（UART1 PA2/PA3、SPI0 PC0-PC3）。Flash 布局解析、分区表生成、Logo 转换、
+Application 链接及烧录是独立步骤；独立构建只生成 `build/bootloader.bin`。
 
 CMake 选项：
 
 | 选项 | 默认值 | 用途 |
 | --- | --- | --- |
-| `BOOTLOADER_DEFCONFIG` | `defconfig` | Kconfig defconfig 种子；所在目录即 profile 根 |
+| `BOOTLOADER_DEFCONFIG` | `defconfig` | Kconfig defconfig 种子 |
 | `BOOTLOADER_BOARD_CONFIG` | 空 | 覆盖 Kconfig 中的板级 JSON |
 | `BOOTLOADER_CONFIG_COMMAND` | `olddefconfig` | 配置阶段执行 `defconfig` 或 `olddefconfig` |
 | `BOOTLOADER_PYTHON` | 自动 | 提供 kconfiglib 的解释器 |
 | `CMAKE_BUILD_TYPE` | `Release` | `Release`（`-O3`）或 `Debug` |
+
+`BOOTLOADER_DEFCONFIG` 的相对路径先以 CMake 执行目录为基准，再回退到源码目录。
 
 没有提供 Kconfiglib 时，执行
 `python3 -m pip install -r tools/kconfig/requirements.txt`。CMake 会优先选择
@@ -82,7 +84,6 @@ CMake 的配置命令与 SCons 对应：
 生成，删除该文件或使用 `BOOTLOADER_CONFIG_COMMAND=defconfig`。
 
 板级集成可以在本仓库外部提供 profile（`defconfig` 加对应 `board.json`）。
-板级和 Logo 的相对路径先以 defconfig 所在目录为基准，再回退到顶层工程目录。
 profile 选择固定 app 偏移和 container 镜像格式；任何 raw 应用镜像都可以使用。
 
 使用 SCons：
@@ -168,8 +169,8 @@ CS/SCK/SDA 引脚发送现有三线串行初始化序列。两种选择继续共
 使用 PD0-PD21 以及 PE0-PE5，并关闭输出 dithering。只有板级硬件实际连接了额外六根
 PE 信号时才能选择 24-bit；这些引脚在很多 F1C100s/F1C200s 设计中会与其他外设复用。
 
-通过 `CONFIG_BOOT_LOGO_IMAGE_PATH` 指定 Pillow 支持的源图片；相对路径先以
-defconfig 所在目录为基准，再回退到顶层工程目录。使用任意 Pillow 脚本按照
+通过 `CONFIG_BOOT_LOGO_IMAGE_PATH` 指定 Pillow 支持的源图片；Logo 的相对路径
+与 `CONFIG_BOOT_BOARD_CONFIG_PATH` 使用相同的解析顺序。使用任意 Pillow 脚本按照
 `CONFIG_BOOT_LOGO_IMAGE_WIDTH` 和 `CONFIG_BOOT_LOGO_IMAGE_HEIGHT` 配置的十进制宽高，
 把源图转换为 RGB565 `BI_BITFIELDS` BMP。默认尺寸为 320x180，缩放策略为
 `contain`，背景为纯黑 `#000000`。随 Bootloader 提供的通用源图片为

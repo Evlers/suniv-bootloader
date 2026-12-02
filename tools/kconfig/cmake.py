@@ -68,7 +68,8 @@ def configure_bootloader(root, command=None, defconfig_path=None,
 
 def load_build_config(root, command=None, defconfig_path=None,
                       config_path=None, generated_dir=None,
-                      board_override=None, image_root=None):
+                      board_override=None, image_root=None,
+                      launch_root=None):
     """Run Bootloader Kconfig integration and return CMake build inputs."""
     root = os.path.abspath(root)
     image_root = os.path.abspath(image_root or root)
@@ -76,7 +77,8 @@ def load_build_config(root, command=None, defconfig_path=None,
         root, command=command, defconfig_path=defconfig_path,
         config_path=config_path, generated_dir=generated_dir,
         board_override=board_override)
-    return build_config(kconf, paths, image_root)
+    return build_config(
+        kconf, paths, image_root, launch_root=launch_root)
 
 
 def write_board_header(board, output):
@@ -99,6 +101,7 @@ def main():
     parser.add_argument("--defconfig")
     parser.add_argument("--config")
     parser.add_argument("--generated-dir")
+    parser.add_argument("--launch-dir")
     parser.add_argument(
         "--board-config",
         help="override BOOT_BOARD_CONFIG_PATH with this JSON file")
@@ -114,12 +117,14 @@ def main():
         board_override = os.path.join(root, board_override)
     if board_override:
         board_override = os.path.abspath(board_override)
+    launch_root = (
+        os.path.abspath(args.launch_dir) if args.launch_dir else None)
 
     try:
         config = load_build_config(
             root, command=args.command, defconfig_path=defconfig_path,
             config_path=args.config, generated_dir=generated_dir,
-            board_override=board_override)
+            board_override=board_override, launch_root=launch_root)
         board = load_board_config(config["board_config_path"])
         validate_build_config(board, config)
         board_header = os.path.join(generated_dir, "board_config.h")

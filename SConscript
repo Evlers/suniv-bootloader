@@ -1,6 +1,6 @@
 import os
 import sys
-from SCons.Script import Dir, Exit, Import, Return
+from SCons.Script import Dir, Exit, GetLaunchDir, Import, Return
 
 conscript = File('SConscript')
 fn = conscript.rfile()
@@ -33,7 +33,8 @@ from board.validation import validate_build_config
 BOOTLOADER_OUTPUT_ROOT = os.path.abspath(BOOTLOADER_OUTPUT_ROOT)
 build_config = load_build_config(
     BOOTLOADER_ROOT, BOOTLOADER_DEFCONFIG,
-    output_root=BOOTLOADER_OUTPUT_ROOT, image_root=PROJECT_ROOT)
+    output_root=BOOTLOADER_OUTPUT_ROOT, image_root=PROJECT_ROOT,
+    launch_root=GetLaunchDir())
 BOOT_CONFIG_HEADER = build_config['header']
 try:
     # The selected defconfig owns the board-profile path. Parsing, schema

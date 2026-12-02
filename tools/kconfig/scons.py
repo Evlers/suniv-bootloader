@@ -87,14 +87,15 @@ def configure_bootloader(root, external_defconfig=None, output_root=None):
 
 
 def load_build_config(root, external_defconfig=None, output_root=None,
-                      image_root=None):
+                      image_root=None, launch_root=None):
     """Run Bootloader Kconfig integration and return SCons build inputs."""
     root = os.path.abspath(root)
     image_root = os.path.abspath(image_root or root)
     kconf, paths = configure_bootloader(
         root, external_defconfig, output_root=output_root)
     try:
-        return build_config(kconf, paths, image_root)
+        return build_config(
+            kconf, paths, image_root, launch_root=launch_root)
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
         print("Invalid Bootloader build configuration: %s" % error)
         Exit(1)
