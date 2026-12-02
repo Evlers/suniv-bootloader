@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: MIT
+
 """Kconfig support for standalone and external-profile SCons builds."""
 
 import os

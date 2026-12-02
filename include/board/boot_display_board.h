@@ -1,6 +1,8 @@
 /*
  * Copyright (c) Evlers
  *
+ * SPDX-License-Identifier: MIT
+ *
  * Change Logs:
  * Date           Author       Notes
  * 2026-08-10     Evlers       define the default boot display board profile

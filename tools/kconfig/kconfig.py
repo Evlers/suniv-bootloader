@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: MIT
+
 """Generate the bootloader configuration with Kconfiglib."""
 
 import argparse

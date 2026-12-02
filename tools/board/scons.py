@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: MIT
+
 """SCons target generated from a validated board configuration."""
 
 import os

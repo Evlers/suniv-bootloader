@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2026 Evlers
  *
+ * SPDX-License-Identifier: MIT
+ *
  * Change Logs:
  * Date           Author       Notes
  * 2026-08-13     Evlers       first implementation

@@ -1,6 +1,8 @@
 /*
  * Copyright (c) Evlers
  *
+ * SPDX-License-Identifier: MIT
+ *
  * Change Logs:
  * Date           Author       Notes
  * 2026-08-10     Evlers       add standalone ST7701S panel profile

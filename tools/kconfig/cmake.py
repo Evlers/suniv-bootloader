@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: MIT
+
 """Kconfig and board support for the CMake build.
 
 CMake is an additional build system for the Bootloader. The SCons build stays

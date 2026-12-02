@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: MIT
+
 """Validate a board description and generate compile-time configuration."""
 
 import json

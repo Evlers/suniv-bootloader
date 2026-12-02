@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: MIT
+
 """Cross-check resolved Bootloader board and feature configuration."""
 
 

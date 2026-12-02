@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: MIT
+
 """Build a suniv application container: 64-byte header + application image.
 
 This is not the BROM eGON header; mksunxi produces that for the bootloader

@@ -28,6 +28,18 @@ The rename to `hal_*`, configuration interfaces, timeout handling, and module
 boundaries are local modifications. They do not change the ownership or
 license of retained xboot-derived material.
 
+The following service files are adapted from RT-Thread and are distributed
+under the Apache-2.0 license in `LICENSES/Apache-2.0.txt`:
+
+- `src/service/kservice.c`
+- `src/service/kstdio.c`
+- `include/service/kservice.h`
+- `include/service/kstdio.h`
+
+The adaptation renames the `rt_*` interfaces to `k_*`, replaces the console
+backend with `hal_uart_write()`, and trims unused functionality. The original
+RT-Thread copyright notices are retained.
+
 SFUD is distributed under its own MIT license in
 `src/drivers/sfud/LICENSE`.
 
