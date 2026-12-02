@@ -14,11 +14,8 @@
 *.ilk
 *.old
 *.crf
-build
+build*/
 Debug
-rtthread
-settings
-documentation/html
 *~
 *.o
 *.obj
@@ -32,38 +29,12 @@ documentation/html
 *.su
 *.scvd
 
-#online packages
-packages/
-
-#certificate
-tls_certificate.c
-
-
-#source insight 4 project files
-*.si4project
-tools/kconfig-frontends/kconfig-mconf
-dist
-rt-studio-project
-cconfig.h
-GPUCache
-
-#cscope files
-cscope.*
-ncscope.*
-
-#ctag files
-tags
-
-.idea
 .vscode
 *.code-workspace
 *.eide.*
 .history
 cmake-build-debug
 *.mk
-
-# fat file system
-*.fatfs
 
 # sunxi tools
 !tools/sunxi/*
