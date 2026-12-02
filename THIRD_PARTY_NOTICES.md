@@ -42,7 +42,3 @@ RT-Thread copyright notices are retained.
 
 SFUD is distributed under its own MIT license in
 `src/drivers/sfud/LICENSE`.
-
-`include/sunxi/sunxi_image.h` contains a GPL-2.0-or-later notice and is not
-part of the HAL refactor. Review that file and the final distribution model
-separately if the Bootloader is shipped outside a GPL-compatible work.

@@ -1,32 +1,29 @@
 /*
- * Copyright (c) 2006-2024 Evlers
+ * Copyright (c) 2024-2026 Evlers
+ *
+ * SPDX-License-Identifier: MIT
  *
  * Change Logs:
  * Date           Author       Notes
  * 2024-11-15     Evlers       first implementation
+ * 2026-12-02     Evlers       rewrite the BROM header for MIT licensing
  */
 
-#include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
-#include "sunxi_image.h"
 
-#define BROM_FILE_HEAD_SIZE_OFFSET (((sizeof(struct boot_file_head) + sizeof(int)) / sizeof(int) + 1))
-#define JUMP_INSTRUCTION (BROM_FILE_HEAD_SIZE_OFFSET | 0xEA000000)
+#include "boot0_header.h"
 
 extern uint32_t __spl_size[];
-extern uint32_t __image_start[];
 
-const __attribute__((section(".boot0_head"))) struct boot_file_head boot_head = {
-        .b_instruction = JUMP_INSTRUCTION,
-        .magic = BOOT0_MAGIC,
-        .check_sum = 0,
-        .length = (uint32_t)__spl_size,
-        .spl_signature = SPL_SIGNATURE,
-        .fel_script_address = 0,
-        .fel_uEnv_length = 0,
+const __attribute__((section(".boot0_head"))) struct suniv_boot0_header boot_head = {
+        .branch = SUNIV_BOOT0_BRANCH,
+        .magic = SUNIV_BOOT0_MAGIC_BYTES,
+        .checksum = 0,
+        .image_size = (uint32_t)__spl_size,
+        .spl_mark = SUNIV_BOOT0_SPL_MARK_BYTES,
+        .fel_script = 0,
+        .fel_script_len = 0,
         .dt_name_offset = 0,
         .dram_size = 0,
         .boot_media = 0,
-        .string_pool = { 0 },
 };

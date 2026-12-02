@@ -17,7 +17,6 @@
 #include "hal_mmu.h"
 #include "hal_platform.h"
 #include "hal_watchdog.h"
-#include "sunxi_image.h"
 #include "boot_mailbox.h"
 #include "image.h"
 #include "flash_partition.h"
