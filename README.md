@@ -143,31 +143,7 @@ configuration. It does not parse flash-layout or application configuration.
 After the Bootloader displays its logo, the Application initializes the
 display again during normal startup.
 
-### Hardware abstraction
-
-Bootloader hardware access is exposed through the `include/hal` interfaces.
-Clock, DRAM, GPIO, UART, SPI, NOR flash, MMU, display, interrupt, cache, and
-watchdog users no longer access registers directly. The generated
-`board_config.h` supplies instances, pins, rates, and DRAM initialization
-geometry to `src/board/hal-platform.c`, while SoC implementations live in
-`src/hal`. DRAM capacity and F1C100S/F1C200S are not compile-time board
-selections: startup accepts the detected 32 or 64 MiB capacity and publishes it
-through the boot mailbox. Display behavior and presentation settings remain in
-Kconfig.
-
-Only `hal_mmio.h` performs volatile memory-mapped I/O. The SUNIV HAL backends
-use that boundary because bare-metal peripheral control ultimately requires
-register transactions; application, service, image, panel, and board flow code
-must not include it.
-
-Some low-level SUNIV algorithms remain derived from xboot under its permissive
-MIT license. Their copyright and license notices are intentionally retained in
-the corresponding source files and in `THIRD_PARTY_NOTICES.md`. The project
-license is in the repository-root `LICENSE` file; additional upstream license
-texts are kept in `LICENSES/`. Renaming or refactoring does not remove those
-obligations. The former GPL-tagged local UART implementation has been replaced
-by a runtime-configurable MIT HAL; attribution is retained for the xboot
-initialization sequence on which it is based.
+### Partition table
 
 With `CONFIG_BOOT_USING_PARTITION_TABLE=y`, the Bootloader reads two table
 copies from the fixed protocol offset `0x0000A000`, validates their headers,
@@ -415,24 +391,7 @@ lwIP-2.1.2 initialized!
 msh />
 ```
 
-### Flash Test
-
-The current build was written to SPI NOR offset 0 and booted from flash:
-
-- `xfel spinor write 0x00000000 build/bootloader.bin`;
-- with the partition-table + bin-image profile, a 156,664-byte RT-Thread
-  application at `0x00100000` was loaded to `0x80000000`; the RT-Thread shell
-  started and `reboot fel` returned to FEL;
-- with the fixed-layout + container profile, a 66,044-byte Zephyr image in a
-  70,140-byte `mkcontainer.py` container at `0x00100000` was loaded to
-  `0x80000000`; Zephyr v4.5.0 reached its shell and `fel` returned to FEL;
-- a corrupted container was rejected by CRC32 and returned to FEL; reflashing
-  the good image booted normally again;
-- with the LittleFS sample at the `0x900000` storage offset, the file
-  persisted across a `kernel reboot cold` that went through the bootloader.
-
-Zephyr container startup log:
-
+### Startup Log (container example)
 ```
 Container image: 66044 bytes, load 0x80000000, entry 0x80000000
 Copy nor flash 0x00101000 to ddr ram 0x80000000 ... OK
@@ -442,6 +401,8 @@ Hello from Zephyr (mangopi_r3/f1c200s)
 uart:~$
 ```
 
-> With a valid image in flash, a reset boots it; the bootloader returns to FEL
-> when the image is missing/invalid or when the application writes the mailbox
-> request. The application provides the helper that writes the request.
+### License
+
+Original Bootloader code is MIT-licensed; see `LICENSE`. Third-party and
+adapted components retain their own licenses. The component list is in
+`THIRD_PARTY_NOTICES.md` and the license texts are under `LICENSES/`.

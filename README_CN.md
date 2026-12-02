@@ -134,18 +134,7 @@ Bootloader 构建只读取自己的 `BOOT_*` 功能配置和板级配置，不�
 或应用配置。Bootloader 显示 Logo 后，Application 在正常启动流程中重新初始化
 显示。
 
-### HAL 硬件抽象层
-
-Bootloader 的硬件访问统一通过 `include/hal` 接口完成。时钟、DRAM、GPIO、
-UART、SPI、NOR Flash、MMU、显示、中断、Cache 和看门狗的上层调用不再直接
-访问寄存器。生成的 `board_config.h` 向 `src/board/hal-platform.c` 提供实例、引脚、
-频率和 DRAM 初始化参数，SoC 实现位于 `src/hal`。DRAM 容量以及 F1C100S/F1C200S
-不再作为编译期板级选择；启动时只接受探测到的 32 或 64 MiB，并通过启动邮箱发布。
-显示行为和显示参数继续由 Kconfig 管理。
-
-只有 `hal_mmio.h` 执行必要的 volatile MMIO。部分 SUNIV 底层算法仍基于 xboot 的
-MIT 许可代码，相关文件保留了原版权与许可声明；改名或重构不会消除这些义务。
-原 GPL UART 实现已替换为基于 DW APB UART 寄存器语义重新实现的 MIT HAL。
+### 分区表
 
 启用 `CONFIG_BOOT_USING_PARTITION_TABLE` 时，Bootloader 从固定协议偏移
 `0x0000A000` 读取两个表副本，校验表头、表项、CRC 和优先级，并完全从选中的
@@ -371,24 +360,8 @@ lwIP-2.1.2 initialized!
 msh />
 ```
 
-### 烧录测试
-
-当前构建已写入 SPI NOR 偏移 0 并从 Flash 启动：
-
-- `xfel spinor write 0x00000000 build/bootloader.bin`；
-- 使用分区表 + bin-image profile 时，`0x00100000` 处 156,664 字节的
-  RT-Thread 应用被装载到 `0x80000000`，RT-Thread shell 正常启动，
-  `reboot fel` 返回 FEL；
-- 使用固定布局 + container profile 时，`0x00100000` 处 70,140 字节的
-  `mkcontainer.py` 容器（内含 66,044 字节 Zephyr 镜像）被装载到
-  `0x80000000`，Zephyr v4.5.0 进入 shell，`fel` 返回 FEL；
-- 容器被改坏时 CRC32 校验拒绝启动并返回 FEL；重新写入正常镜像后可再次启动；
-- LittleFS 示例使用 `0x900000` storage 偏移，文件在经过 bootloader 的
-  `kernel reboot cold` 后仍能读回。
-
-Zephyr container 启动日志：
-
-```text
+### 启动日志（container 示例）
+```
 Container image: 66044 bytes, load 0x80000000, entry 0x80000000
 Copy nor flash 0x00101000 to ddr ram 0x80000000 ... OK
 Starting Images..
@@ -397,5 +370,7 @@ Hello from Zephyr (mangopi_r3/f1c200s)
 uart:~$
 ```
 
-> Flash 中存在有效镜像时，复位会启动它；镜像缺失/无效或应用写入 mailbox
-> 请求时回 FEL。本仓库只定义邮箱请求，写请求和复位的 helper 由 Application 提供。
+### 许可证
+
+Bootloader 自有代码使用 MIT 许可，见 `LICENSE`。第三方及改编组件保留各自的
+许可；组件清单见 `THIRD_PARTY_NOTICES.md`，许可文本见 `LICENSES/`。
