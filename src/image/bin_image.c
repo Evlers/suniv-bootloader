@@ -84,7 +84,8 @@ int nor_flash_bin_image_loader(uint32_t loader_addr, uint32_t run_addr,
         run_addr <= UINT32_MAX - h->image_size)
     {
         kprintf("Image size: %u\r\n", h->image_size);
-        kprintf("Copy nor flash 0x%08x to ddr ram 0x%p ...", loader_addr, run_ptr);
+        kprintf("Copy nor flash 0x%08x to ddr ram 0x%08x ...",
+                loader_addr, run_addr);
         if (nor_flash_read(loader_addr, run_ptr, h->image_size) != HAL_OK)
             return -1;
         kprintf(" OK\r\n");
