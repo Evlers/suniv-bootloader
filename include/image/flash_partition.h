@@ -11,7 +11,7 @@
 
 #include <stdint.h>
 
-/* Stable on-flash partition-table protocol. The product layout generator must
+/* Stable on-flash partition-table protocol. The partition-table generator must
  * emit this format at the fixed bootstrap location below. */
 #define FLASH_PARTITION_TABLE_MAGIC              0x31545046U
 #define FLASH_PARTITION_TABLE_VERSION            1U

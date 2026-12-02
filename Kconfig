@@ -8,9 +8,9 @@ config BOOT_BOARD_CONFIG_PATH
     help
       JSON file containing the clocks, DRAM initialization geometry, console,
       and boot-flash bus for this board. Relative paths are resolved from the
-      top-level SCons project, so a parent product can select a board profile
-      through the Bootloader defconfig without adding product paths to the
-      Bootloader build interface.
+      defconfig directory first, then from the top-level project directory.
+      A profile can therefore keep board.json next to its defconfig and move
+      as a unit without embedding workspace paths.
 
 endmenu
 
@@ -31,6 +31,30 @@ config BOOT_USING_LOGO
     help
       Initialize the LCD and display an RGB565 BMP while the Application is
       loaded from SPI NOR.
+
+choice BOOT_IMAGE_FORMAT
+    prompt "Application image format"
+    default BOOT_IMAGE_BIN
+    help
+      Select the application image format. The bin-image format places the
+      0xaa55aa55 header in the application image; the container format keeps
+      the header outside the application image and allows any raw image.
+
+config BOOT_IMAGE_BIN
+    bool "bin image (0xaa55aa55 header)"
+    help
+      The application image starts with a branch, the 0xaa55aa55 magic, a
+      reserved word and the image size, followed by the image contents.
+
+config BOOT_CONTAINER_IMAGE
+    bool "container image (SIMG header)"
+    help
+      Read the container header at the configured Application offset, verify
+      the application image CRC32, copy only the image to its load address and
+      jump to it. The header is outside the application image, so the image
+      keeps its own link address and can be any raw firmware image.
+
+endchoice
 
 endmenu
 
@@ -77,10 +101,10 @@ config BOOT_LOGO_IMAGE_PATH
     default "assets/logo/allwinner_boot_logo.png"
     help
       PNG, JPEG, BMP, or another Pillow-supported source image. Relative paths
-      are resolved from the top-level product repository. The parent build
-      converts this file to the image declared by the Logo partition in
-      flash_layout.json. A standalone Bootloader build does not generate or
-      package the Logo image.
+      are resolved from the defconfig directory first, then from the top-level
+      project directory. Converting the image to an RGB565 BMP and packaging
+      it for the Logo partition is a separate step; the Bootloader build does
+      not generate or package the Logo image.
 
 config BOOT_LOGO_IMAGE_WIDTH
     int "Converted image width (pixels)"

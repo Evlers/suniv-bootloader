@@ -19,6 +19,7 @@
 #include "boot_mailbox.h"
 #include "image.h"
 #include "flash_partition.h"
+#include "container_image.h"
 #include "bootloader_version.h"
 
 #define FEL_REQUEST_MAGIC        0xAA55AA55U
@@ -175,6 +176,7 @@ int main(void)
     const struct flash_partition *logo;
 #endif
     uint32_t image_size = 0;
+    uint32_t entry_addr = 0;
 
     board_init();
     show_banner();
@@ -252,18 +254,29 @@ int main(void)
     }
 #endif
 
-    if (nor_flash_bin_image_loader(application->offset, application->load_address,
+    entry_addr = application->load_address;
+
+#if defined(CONFIG_BOOT_CONTAINER_IMAGE)
+    if (nor_flash_container_image_loader(application->offset,
+                                         application->load_address,
+                                         application->size, &image_size,
+                                         &entry_addr))
+#else
+    if (nor_flash_bin_image_loader(application->offset,
+                                   application->load_address,
                                    application->size, &image_size))
+#endif
     {
         nor_flash_exit();
         request_fel_reboot();
     }
     nor_flash_exit();
 
+    /* The application image is loaded at load_address; the entry may be inside it. */
     hal_cpu_dcache_clean((void *)application->load_address, image_size);
     hal_cpu_icache_invalidate((void *)application->load_address, image_size);
 
     /* jump to image */
     kprintf("Starting Images..\r\n");
-    jump_to_image(application->load_address);
+    jump_to_image(entry_addr);
 }
