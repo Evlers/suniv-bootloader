@@ -7,7 +7,7 @@
 #ifndef BOOTLOADER_VERSION_H
 #define BOOTLOADER_VERSION_H
 
-/* Updated when the Bootloader submodule is released. */
+/* Updated for each Bootloader release. */
 #define BOOTLOADER_VERSION_STRING "1.0.0"
 
 #endif /* BOOTLOADER_VERSION_H */

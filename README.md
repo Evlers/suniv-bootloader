@@ -1,37 +1,27 @@
-## Allwinner F1C100s Bootloader
+## Allwinner suniv Bootloader
 
 [中文](README_CN.md) | English
 
 ### Overview
 
-This is a minimalist bootloader for F1C100s/F1C200s, to boot a baremetal or rtos application(images)
+A minimalist bootloader for Allwinner suniv SoCs (F1C100s / F1C200s), used to
+boot bare-metal or RTOS application images.
 
 ### Build and Download
+
+SCons and CMake are both supported and share the same `Kconfig`, `defconfig`
+and board profile.
+
+SCons reads the root `defconfig` by default; set `BOOTLOADER_DEFCONFIG` in the
+environment to select another profile.
+
+With SCons, from this directory:
+
 ```shell
-# Create or refresh the standalone configuration, then build with SCons
 scons --defconfig
 scons --menuconfig
 scons -j24
-
-# Using xfel to write the Bootloader to SPI NOR
-tools\sunxi\xfel.exe spinor write 0x00000000 build\bootloader.bin
-
-# Or Using xfel tools download to ddr and running
-tools\sunxi\xfel.exe ddr
-tools\sunxi\xfel.exe write 0x81F80000 build\bootloader.bin
-tools\sunxi\xfel.exe exec 0x81F80000
 ```
-
-The standalone configuration is defined by `Kconfig`. The tracked `defconfig`
-seeds the local `.config`, and Kconfiglib generates
-`build/generated/autoconf.h` for SCons. `CONFIG_BOOT_BOARD_CONFIG_PATH`
-selects the board JSON; relative paths use the top-level SCons project as
-their base. Bootloader parses and validates that file, then generates
-`build/generated/board_config.h`. Product flash
-layout parsing, partition-table generation, Logo conversion, Application
-linking, and flashing belong to the parent product repository. The standalone
-build produces only `build/bootloader.bin`. Only SCons is supported at present;
-CMake integration is reserved for a later phase.
 
 The supported SCons configuration commands are:
 
@@ -42,15 +32,115 @@ scons --menuconfig
 scons --savedefconfig
 ```
 
-Install the Python dependency with
-`python -m pip install -r tools/kconfig/requirements.txt` when Kconfiglib is not
-already available. `RTT_EXEC_PATH` may point to the GNU Arm toolchain;
-`CROSS_COMPILE` may override the default `arm-none-eabi-` prefix.
+With CMake:
+
+```shell
+export CROSS_COMPILE=/path/to/arm-none-eabi/bin/arm-none-eabi-
+cmake -S . -B build
+cmake --build build
+```
+
+`CROSS_COMPILE` is optional when `arm-none-eabi-*` is already in `PATH`.
+
+The CMake build produces `build/bootloader.bin`, `bootloader.elf`,
+`bootloader.map` and `bootloader.asm`. `CROSS_COMPILE` selects the GNU Arm
+prefix; without it, `arm-none-eabi-*` must be in `PATH`.
+
+The configuration is defined by `Kconfig` for both build systems. The tracked
+`defconfig` seeds the build-local `.config`; Kconfiglib generates
+`build/generated/autoconf.h` and the board parser generates
+`build/generated/board_config.h`. `CONFIG_BOOT_BOARD_CONFIG_PATH` selects the
+board JSON; relative paths use the defconfig directory first, then the
+top-level project directory. The default `board.json` is the MangoPi R3
+profile (UART1 PA2/PA3, SPI0 PC0-PC3). Flash layout parsing, partition-table
+generation, Logo conversion, application linking, and flashing are separate
+steps; the standalone build produces only `build/bootloader.bin`.
+
+CMake options:
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `BOOTLOADER_DEFCONFIG` | `defconfig` | Kconfig defconfig seed; its directory is the profile root |
+| `BOOTLOADER_BOARD_CONFIG` | empty | override the Kconfig board JSON |
+| `BOOTLOADER_CONFIG_COMMAND` | `olddefconfig` | `defconfig` or `olddefconfig` at configure time |
+| `BOOTLOADER_PYTHON` | auto | interpreter providing kconfiglib |
+| `CMAKE_BUILD_TYPE` | `Release` | `Release` (`-O3`) or `Debug` |
+
+Install Kconfiglib with
+`python3 -m pip install -r tools/kconfig/requirements.txt` when it is not
+already available. CMake prefers an interpreter that can import `kconfiglib`;
+SCons uses the Python that runs it. `RTT_EXEC_PATH` may point SCons at the GNU
+Arm toolchain; `CROSS_COMPILE` overrides the default `arm-none-eabi-` prefix
+for both build systems.
+
+The CMake configuration commands mirror SCons:
+
+| SCons | CMake |
+| --- | --- |
+| `scons --defconfig` | `cmake ... -DBOOTLOADER_CONFIG_COMMAND=defconfig` |
+| `scons --olddefconfig` | `cmake ... -DBOOTLOADER_CONFIG_COMMAND=olddefconfig` (default) |
+| `scons --menuconfig` | `cmake --build build --target menuconfig` |
+| `scons --savedefconfig` | `cmake --build build --target savedefconfig` |
+
+The default `olddefconfig` preserves `build/generated/.config`; delete that
+file (or use `BOOTLOADER_CONFIG_COMMAND=defconfig`) to re-seed from
+`defconfig`.
+
+A board integration can supply a profile (`defconfig` plus its board JSON)
+outside this repository. Relative board and Logo paths resolve from the
+defconfig directory first, then from the top-level project directory. The
+profile selects a fixed application offset and the container image format; any
+raw application image can use it.
+
+With SCons:
+
+```shell
+BOOTLOADER_DEFCONFIG=/path/to/profile/defconfig scons -j24
+```
+
+With CMake:
+
+```shell
+cmake -S . -B build-container \
+    -DBOOTLOADER_DEFCONFIG=/path/to/profile/defconfig
+cmake --build build-container
+```
+
+Generate and flash a container in either case. SCons writes
+`build/bootloader.bin`; the CMake example writes
+`build-container/bootloader.bin`:
+
+```shell
+python3 tools/mkcontainer.py --input path/to/app.bin \
+    --output path/to/app.img --load 0x80000000 --entry 0x80000000
+
+# SCons build
+xfel spinor write 0x00000000 build/bootloader.bin
+
+# or the CMake example build
+xfel spinor write 0x00000000 build-container/bootloader.bin
+
+xfel spinor write 0x00100000 path/to/app.img
+```
+
+Download the default bin-image profile with xfel:
+
+```shell
+xfel spinor write 0x00000000 build/bootloader.bin
+```
+
+or load it into DDR for a RAM test:
+
+```shell
+xfel ddr f1c200s
+xfel write 0x81F80000 build/bootloader.bin
+xfel exec 0x81F80000
+```
 
 The Bootloader build reads only its own `BOOT_*` feature settings and board
-configuration. It never loads or parses a parent flash-layout JSON or RT-Thread
-configuration. After the Bootloader displays its logo, the Application
-initializes the display again during normal startup.
+configuration. It does not parse flash-layout or application configuration.
+After the Bootloader displays its logo, the Application initializes the
+display again during normal startup.
 
 ### Hardware abstraction
 
@@ -78,37 +168,13 @@ obligations. The former GPL-tagged local UART implementation has been replaced
 by a runtime-configurable MIT HAL; attribution is retained for the xboot
 initialization sequence on which it is based.
 
-A parent SCons project passes only the Bootloader defconfig and output
-directory. The defconfig selects the board JSON with
-`CONFIG_BOOT_BOARD_CONFIG_PATH`; the returned value exposes the resolved board
-and feature configuration without making the submodule depend on product
-layout internals:
-
-```python
-bootloader = SConscript(
-    './bootloader/SConscript',
-    variant_dir='build/bootloader',
-    duplicate=False,
-    exports={
-        'BOOTLOADER_DEFCONFIG': os.path.abspath(
-            'board/config/bootloader/defconfig'),
-        'BOOTLOADER_OUTPUT_ROOT': os.path.abspath('build'),
-    })
-board = bootloader['board']
-config = bootloader['config']
-```
-
-The included SConscript registers the prefixed `--bootloader-defconfig`,
-`--bootloader-olddefconfig`, `--bootloader-menuconfig`, and
-`--bootloader-savedefconfig` commands and owns all generated-file handling.
-The parent does not import the Bootloader Kconfig Python implementation.
 With `CONFIG_BOOT_USING_PARTITION_TABLE=y`, the Bootloader reads two table
 copies from the fixed protocol offset `0x0000A000`, validates their headers,
 entries, CRCs, and priorities, and obtains all Application and Logo locations
-from the selected binary table. The table producer and product layout remain
-entirely outside this submodule. With the option disabled, Kconfig supplies the
-fixed Application offset, maximum size, DDR load address, and optional Logo
-offset and maximum size.
+from the selected binary table. The table is produced by separate tooling; this
+repository only consumes it. With the option disabled, Kconfig supplies the fixed
+Application offset, maximum size, DDR load address, and optional Logo offset
+and maximum size.
 
 ### Boot Logo
 
@@ -131,13 +197,12 @@ all six additional PE signals; those pins are shared with other peripherals on
 many F1C100s/F1C200s designs.
 
 Set `CONFIG_BOOT_LOGO_IMAGE_PATH` to a Pillow-supported source image. Relative
-paths are resolved from the top-level SCons project directory. During a parent
-product build, the parent's `tools/image/convert_to_rgb565_bmp.py` creates the
-Logo partition image using the decimal width and height configured by
+paths are resolved from the defconfig directory first, then the top-level
+project directory. Convert the source to an RGB565 `BI_BITFIELDS` BMP with any
+Pillow-based script, using the decimal width and height configured by
 `CONFIG_BOOT_LOGO_IMAGE_WIDTH` and `CONFIG_BOOT_LOGO_IMAGE_HEIGHT`. Their
 defaults are 320x180, with `contain` and a black `#000000` background. The
-supplied generic source is `assets/logo/allwinner_boot_logo.png`;
-product-specific sources belong in the parent product repository.
+supplied generic source is `assets/logo/allwinner_boot_logo.png`.
 
 The horizontal alignment can be Left, Center, or Right, and the vertical
 alignment can be Top, Center, or Bottom. Both default to Center. Before reading
@@ -146,15 +211,12 @@ or validating the BMP, the driver fills the framebuffer with
 D-cache. This prevents a warm reset from briefly scanning the previous frame.
 
 When partition-table loading is enabled, a manually provisioned device must
-receive the parent-generated table as well as the selected images:
+receive the partition table as well as the selected images:
 
 ```shell
-tools\sunxi\xfel.exe spinor write 0x0000A000 build\partition-table.bin
-tools\sunxi\xfel.exe spinor write 0x0000C000 build\bootlogo.bmp
+xfel spinor write 0x0000A000 partition-table.bin
+xfel spinor write 0x0000C000 bootlogo.bmp
 ```
-
-See the parent product repository's image-tool documentation for conversion
-details.
 
 ### Startup Step
 ```
@@ -203,6 +265,40 @@ system_vectors:
 - Image Size (image_size): The next field is the size of the image, represented by image_size. This value is typically read by the Bootloader to determine the image size, ensuring that the Bootloader can load the entire image correctly.
 - Program Vectors (system_vectors): This is a global symbol pointing to the program’s reset vector. The instruction b reset jumps to the reset handler, usually for system initialization.
 
+### Container Image Format
+
+A container image is a 64-byte header followed by padding to `image_offset`
+and the raw application image. The application image keeps its own link
+address; the bootloader copies only the image range and jumps to `entry`.
+
+| Offset | Field | Value |
+| ---: | --- | --- |
+| `0x00` | magic | `SIMG` (`0x474D4953` little-endian) |
+| `0x04` | version | 1 |
+| `0x08` | header_size | `0x40` |
+| `0x0c` | image_offset | default `0x1000` |
+| `0x10` | flags | bit0: application image CRC32 present |
+| `0x14` | load_address | application image load address |
+| `0x18` | entry | jump address |
+| `0x1c` | image_size | application image length |
+| `0x20` | image_crc32 | standard CRC32 |
+| `0x24` | build_id | optional |
+| `0x28..0x3f` | reserved | `0xFF` |
+
+The default 4 KiB header page is a Flash erase-block reservation, not part of
+the header format: it lets the header be updated without touching the
+application image. Set `image_offset` to `0x40` when that independence is not
+needed. The format is defined by this bootloader; it is not UF2 and not a
+Zephyr standard. UF2 is only a transport container, and Zephyr's `zephyr.bin`
+is a raw binary.
+
+`tools/mkcontainer.py` creates the image:
+
+```shell
+python3 tools/mkcontainer.py --input zephyr.bin --output zephyr.img \
+    --load 0x80000000 --entry 0x80000000
+```
+
 ### Boot Mailbox and Return to FEL Mode
 
 The Bootloader and application share a 32-byte `suniv_boot_mailbox` in the
@@ -214,32 +310,25 @@ The Bootloader and application share a 32-byte `suniv_boot_mailbox` in the
 | `24` | 4 bytes | `return_to_fel` request | Application to Bootloader |
 | `28` | 4 bytes | validated `dram_size_mb` | Bootloader to Application |
 
-The RT-Thread application exposes this mailbox through `drv_boot_info`; callers
-do not duplicate or directly access the internal structure:
+The application writes the request to offset 24, flushes the D-cache for that
+word, and performs a watchdog reset:
 
 ```c
-#include "drv_boot_info.h"
+#define SUNIV_BOOT_MAILBOX_ADDR 0x7fe0U
+#define SUNIV_BOOT_FEL_MAGIC    0xAA55AA55U
 
-static int reboot(int argc, char **argv)
-{
-    if (argc >= 2)
-    {
-        if (!strcmp(argv[1], "fel") || !strcmp(argv[1], "FEL"))
-        {
-            drv_boot_info_request_fel();
-        }
-    }
+volatile uint32_t *request =
+    (volatile uint32_t *)(SUNIV_BOOT_MAILBOX_ADDR + 24U);
 
-    /* restart system */
-    machine_reset();
-    return 0;
-}
-MSH_CMD_EXPORT(reboot, reboot the system);
+*request = SUNIV_BOOT_FEL_MAGIC;
+cache_clean_range((void *)request, sizeof(*request));
+machine_reset();
 ```
 
-Use `drv_boot_info_dram_size_mb()` or the `dram_size` shell command to read the
-capacity detected by the Bootloader. A return value of `0` means that the
-mailbox tag is unavailable or invalid.
+`cache_clean_range()` and `machine_reset()` are provided by the application or
+platform; the mailbox ABI only defines the request word. Offset 28 carries the
+DRAM size detected by the Bootloader; `0` means the value is unavailable or
+invalid.
 
 The Bootloader uses this detected capacity for its MMU map and Application
 load-range validation. A 16 MiB or otherwise unsupported result requests a
@@ -280,11 +369,12 @@ SECTIONS
     ...
 }
 ```
-Enter `reboot fel` in the `console of the RT-Thread` to enter FEL mode<br>
+An application can expose a `fel` command in its console; the Bootloader
+only defines the mailbox request.<br>
 With the `reset/exec` command of `xfel` tools, the whole process of `burning and runing` can be achieved `without pressing the button` of the board
 
 
-### Startup Log
+### Startup Log (bin-image example)
 ```
  █████╗ ██╗     ██╗     ██╗    ██╗██╗███╗   ██╗███╗   ██╗███████╗██████╗
 ██╔══██╗██║     ██║     ██║    ██║██║████╗  ██║████╗  ██║██╔════╝██╔══██╗
@@ -299,7 +389,7 @@ With the `reset/exec` command of `xfel` tools, the whole process of `burning and
 Flash partition table: priority 2, 5 entries
 Boot logo: 320x180 at (80,310) on 480x800
 Image size: 831264
-Copy nor flash 0x00100000 to ddr ram 0x0x80000000 ... OK
+Copy nor flash 0x00100000 to ddr ram 0x80000000 ... OK
 Starting Images..
  \ | /
 - RT -     Thread Operating System
@@ -323,3 +413,34 @@ lwIP-2.1.2 initialized!
 [2384] I/WLAN.lwip: eth device init ok name:w1
 msh />
 ```
+
+### Flash Test
+
+The current build was written to SPI NOR offset 0 and booted from flash:
+
+- `xfel spinor write 0x00000000 build/bootloader.bin`;
+- with the partition-table + bin-image profile, a 156,664-byte RT-Thread
+  application at `0x00100000` was loaded to `0x80000000`; the RT-Thread shell
+  started and `reboot fel` returned to FEL;
+- with the fixed-layout + container profile, a 66,044-byte Zephyr image in a
+  70,140-byte `mkcontainer.py` container at `0x00100000` was loaded to
+  `0x80000000`; Zephyr v4.5.0 reached its shell and `fel` returned to FEL;
+- a corrupted container was rejected by CRC32 and returned to FEL; reflashing
+  the good image booted normally again;
+- with the LittleFS sample at the `0x900000` storage offset, the file
+  persisted across a `kernel reboot cold` that went through the bootloader.
+
+Zephyr container startup log:
+
+```
+Container image: 66044 bytes, load 0x80000000, entry 0x80000000
+Copy nor flash 0x00101000 to ddr ram 0x80000000 ... OK
+Starting Images..
+*** Booting Zephyr OS build v4.5.0 ***
+Hello from Zephyr (mangopi_r3/f1c200s)
+uart:~$
+```
+
+> With a valid image in flash, a reset boots it; the bootloader returns to FEL
+> when the image is missing/invalid or when the application writes the mailbox
+> request. The application provides the helper that writes the request.
