@@ -122,13 +122,10 @@ xfel spinor write 0x00100000 path/to/app.img
 xfel spinor write 0x00000000 build/bootloader.bin
 ```
 
-或下载到 DDR 做 RAM 测试：
-
-```shell
-xfel ddr f1c200s
-xfel write 0x81F80000 build/bootloader.bin
-xfel exec 0x81F80000
-```
+Bootloader 必须由 BROM 从 SPI NOR 启动。即使代码被复制到 DDR，`.data` 和
+`.bss` 仍链接在 32 KiB SRAM 中，所以只把镜像写入 DDR 再执行 `xfel exec`
+无法正确运行。测试时使用
+`xfel spinor write 0x00000000 build/bootloader.bin`，然后 `xfel reset`。
 
 Bootloader 构建只读取自己的 `BOOT_*` 功能配置和板级配置，不解析 Flash layout
 或应用配置。Bootloader 显示 Logo 后，Application 在正常启动流程中重新初始化

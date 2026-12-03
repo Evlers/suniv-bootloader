@@ -130,13 +130,11 @@ Download the default bin-image profile with xfel:
 xfel spinor write 0x00000000 build/bootloader.bin
 ```
 
-or load it into DDR for a RAM test:
-
-```shell
-xfel ddr f1c200s
-xfel write 0x81F80000 build/bootloader.bin
-xfel exec 0x81F80000
-```
+The Bootloader must be started by the BROM from SPI NOR. Its `.data` and
+`.bss` remain linked in the 32 KiB SRAM even after the code is copied to DDR,
+so loading only the binary into DDR and calling `xfel exec` does not work
+correctly. Use `xfel spinor write 0x00000000 build/bootloader.bin` followed by
+`xfel reset` for testing.
 
 The Bootloader build reads only its own `BOOT_*` feature settings and board
 configuration. It does not parse flash-layout or application configuration.
