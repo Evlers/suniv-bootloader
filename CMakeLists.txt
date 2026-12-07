@@ -53,12 +53,16 @@ endif()
 if(NOT BOOTLOADER_PYTHON)
   message(FATAL_ERROR
     "No Python interpreter with kconfiglib was found.\n"
-    "Install it with: python3 -m pip install -r tools/kconfig/requirements.txt\n"
-    "or select one with -DBOOTLOADER_PYTHON=/path/to/python3")
+    "Install it with: python -m pip install -r tools/kconfig/requirements.txt\n"
+    "or select one with -DBOOTLOADER_PYTHON=<path-to-python>")
 endif()
 message(STATUS "Bootloader Python: ${BOOTLOADER_PYTHON}")
 
-set(BOOTLOADER_LAUNCH_DIR "$ENV{PWD}")
+set(BOOTLOADER_LAUNCH_DIR "" CACHE PATH
+    "Base directory for workspace-relative profile paths")
+if(BOOTLOADER_LAUNCH_DIR STREQUAL "")
+  set(BOOTLOADER_LAUNCH_DIR "$ENV{PWD}")
+endif()
 set(BOOTLOADER_DEFCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/defconfig"
     CACHE STRING "Kconfig defconfig seed")
 set(BOOTLOADER_BOARD_CONFIG ""
@@ -187,8 +191,8 @@ target_compile_options(suniv_bootloader PRIVATE
   $<$<COMPILE_LANGUAGE:ASM>:-mcpu=arm926ej-s>
   $<$<COMPILE_LANGUAGE:ASM>:-x>
   $<$<COMPILE_LANGUAGE:ASM>:assembler-with-cpp>
-  "SHELL:-include ${BOOTLOADER_GENERATED_DIR}/autoconf.h"
-  "SHELL:-include ${BOOTLOADER_GENERATED_DIR}/board_config.h")
+  "SHELL:-include \"${BOOTLOADER_GENERATED_DIR}/autoconf.h\""
+  "SHELL:-include \"${BOOTLOADER_GENERATED_DIR}/board_config.h\"")
 
 set(BOOTLOADER_MAP "${CMAKE_BINARY_DIR}/bootloader.map")
 set(BOOTLOADER_ASM "${CMAKE_BINARY_DIR}/bootloader.asm")
@@ -216,14 +220,16 @@ add_custom_target(menuconfig
           ${_configure_args}
   COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}"
           -B "${CMAKE_BINARY_DIR}"
-  COMMENT "Configuring the bootloader with menuconfig")
+  COMMENT "Configuring the bootloader with menuconfig"
+  VERBATIM)
 set_property(TARGET menuconfig PROPERTY USES_TERMINAL true)
 
 add_custom_target(savedefconfig
   COMMAND "${BOOTLOADER_PYTHON}"
           "${CMAKE_CURRENT_SOURCE_DIR}/tools/kconfig/cmake.py" savedefconfig
           ${_configure_args}
-  COMMENT "Saving the bootloader defconfig")
+  COMMENT "Saving the bootloader defconfig"
+  VERBATIM)
 set_property(TARGET savedefconfig PROPERTY USES_TERMINAL true)
 
 if(NOT CMAKE_OBJCOPY)
@@ -250,21 +256,30 @@ add_custom_command(TARGET suniv_bootloader POST_BUILD
           "-DTARGET=$<TARGET_FILE:suniv_bootloader>"
           "-DOUTPUT=${BOOTLOADER_ASM}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/cmake/objdump.cmake"
-  COMMENT "Generating bootloader.asm")
+  COMMENT "Generating bootloader.asm"
+  VERBATIM)
 
 add_custom_command(TARGET suniv_bootloader POST_BUILD
   COMMAND "${CMAKE_OBJCOPY}" -O binary
           "$<TARGET_FILE:suniv_bootloader>" "${BOOTLOADER_BIN}"
   COMMAND "${BOOTLOADER_MKSUNXI}" "${BOOTLOADER_BIN}"
-  COMMENT "Generating bootloader.bin")
+  COMMENT "Generating bootloader.bin"
+  VERBATIM)
 
 get_filename_component(_compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
 get_filename_component(_compiler_name "${CMAKE_C_COMPILER}" NAME)
-string(REGEX REPLACE "gcc$" "size" _size_name "${_compiler_name}")
-find_program(BOOTLOADER_SIZE NAMES "${_size_name}" HINTS "${_compiler_dir}")
+# Older builds could cache gcc.exe as the size tool.
+if(BOOTLOADER_SIZE STREQUAL CMAKE_C_COMPILER)
+  unset(BOOTLOADER_SIZE CACHE)
+endif()
+if(_compiler_name MATCHES "gcc(\\.exe)?$")
+  string(REGEX REPLACE "gcc(\\.exe)?$" "size" _size_name "${_compiler_name}")
+  find_program(BOOTLOADER_SIZE NAMES "${_size_name}" HINTS "${_compiler_dir}")
+endif()
 if(BOOTLOADER_SIZE)
   add_custom_command(TARGET suniv_bootloader POST_BUILD
     COMMAND "${BOOTLOADER_SIZE}" --format=gnu
             "$<TARGET_FILE:suniv_bootloader>"
-    COMMENT "Bootloader size")
+    COMMENT "Bootloader size"
+    VERBATIM)
 endif()
