@@ -35,10 +35,12 @@ under the Apache-2.0 license in `LICENSES/Apache-2.0.txt`:
 - `src/service/kstdio.c`
 - `include/service/kservice.h`
 - `include/service/kstdio.h`
+- `include/service/compiler.h`
 
-The adaptation renames the `rt_*` interfaces to `k_*`, replaces the console
-backend with `hal_uart_write()`, and trims unused functionality. The original
-RT-Thread copyright notices are retained.
+The adaptation renames the `rt_*` interfaces to `k_*` (and the compiler
+attribute macros to `u_*`), replaces the console backend with
+`hal_uart_write()`, and trims unused functionality. The original RT-Thread
+copyright notices are retained.
 
 SFUD is distributed under its own MIT license in
 `src/drivers/sfud/LICENSE`.

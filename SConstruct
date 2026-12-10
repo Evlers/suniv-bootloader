@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 import os
 
 from SCons.Script import Dir, GetLaunchDir, SConscript

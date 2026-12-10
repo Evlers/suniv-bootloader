@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 if(NOT DEFINED OBJDUMP OR NOT DEFINED TARGET OR NOT DEFINED OUTPUT)
   message(FATAL_ERROR "objdump.cmake requires OBJDUMP, TARGET and OUTPUT")
 endif()

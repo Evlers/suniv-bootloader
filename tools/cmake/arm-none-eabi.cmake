@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 # Cross toolchain for the F1C100s/F1C200s bootloader.
 #
 # This file is selected by the bootloader CMakeLists by default. Pass

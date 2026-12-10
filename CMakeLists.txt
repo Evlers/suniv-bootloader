@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+
 cmake_minimum_required(VERSION 3.16)
 
 # Use the bundled ARM toolchain by default. Pass -DCMAKE_TOOLCHAIN_FILE=...

@@ -1,5 +1,7 @@
 /*
- * Copyright (c) 2006-2024 LGT Development Team
+ * Copyright (c) 2006-2026, RT-Thread Development Team
+ *
+ * SPDX-License-Identifier: Apache-2.0
  *
  * Change Logs:
  * Date         Author      Notes

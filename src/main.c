@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2006-2024 Evlers
+ * Copyright (c) 2024-2026 Evlers
  *
  * SPDX-License-Identifier: MIT
  *
