@@ -13,7 +13,7 @@
 #define HAL_TIMEOUT_CYCLES         0x00FFFFFFU
 #define SUPPORTED_DRAM_SIZE_32_MB  32U
 #define SUPPORTED_DRAM_SIZE_64_MB  64U
-#define FEL_REQUEST_MAGIC          0xAA55AA55U
+#define FEL_REQUEST_MAGIC          SUNIV_BOOT_MAILBOX_FEL_MAGIC
 
 static struct hal_uart console_uart;
 static struct hal_spi boot_spi;
@@ -96,7 +96,7 @@ uint32_t hal_platform_dram_size_mb(void)
 
 static void hal_platform_request_fel(void)
 {
-    boot_mailbox.return_to_fel = FEL_REQUEST_MAGIC;
+    boot_mailbox.fel_request = FEL_REQUEST_MAGIC;
     hal_watchdog_restart();
 }
 

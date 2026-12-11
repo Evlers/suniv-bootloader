@@ -31,8 +31,8 @@ STACK_SIZE = 0x1000;        /* 4KB */
 /* Memory Spaces Definitions */
 MEMORY
 {
-    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE - 32
-    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + SRAM_SIZE - 32, LENGTH = 32
+    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE - 64
+    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + SRAM_SIZE - 64, LENGTH = 64
 }
 
 SECTIONS
@@ -87,8 +87,8 @@ SECTIONS
         PROVIDE(__bss_end = .);
     } > sram
 
-    /* Bootloader/application mailbox for the FEL context, reboot request,
-     * and detected DRAM size.
+    /* Bootloader/application mailbox: retained boot state, FEL context,
+     * reboot request and detected DRAM size.
      */
     .boot_mailbox (NOLOAD):
     {

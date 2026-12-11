@@ -23,7 +23,7 @@
 #include "container_image.h"
 #include "bootloader_version.h"
 
-#define FEL_REQUEST_MAGIC        0xAA55AA55U
+#define FEL_REQUEST_MAGIC        SUNIV_BOOT_MAILBOX_FEL_MAGIC
 #define BYTES_PER_MIB            (1024U * 1024U)
 
 extern unsigned char __mmu_ttb_address[];
@@ -104,7 +104,9 @@ static void request_fel_reboot(void)
 
     /* The reset preserves the SRAM request. The next Bootloader entry handles
      * it before touching clocks or peripherals, then enters the BROM FEL code. */
-    boot_mailbox.return_to_fel = FEL_REQUEST_MAGIC;
+    boot_mailbox.fel_request = FEL_REQUEST_MAGIC;
+    hal_cpu_dcache_clean((void *)&boot_mailbox.fel_request,
+                         sizeof(boot_mailbox.fel_request));
     hal_watchdog_restart();
 }
 
@@ -276,6 +278,45 @@ int main(void)
     /* The application image is loaded at load_address; the entry may be inside it. */
     hal_cpu_dcache_clean((void *)application->load_address, image_size);
     hal_cpu_icache_invalidate((void *)application->load_address, image_size);
+
+    /* SRAM survives a watchdog reset. The magic and version validate the
+     * whole boot_record block; the flags word says which features are live,
+     * so the application can decide whether attempts is meaningful.
+     */
+    if (boot_mailbox.boot_record.magic != SUNIV_BOOT_MAILBOX_MAGIC ||
+        boot_mailbox.boot_record.version != SUNIV_BOOT_RECORD_VERSION)
+    {
+        boot_mailbox.boot_record.magic = SUNIV_BOOT_MAILBOX_MAGIC;
+        boot_mailbox.boot_record.version = SUNIV_BOOT_RECORD_VERSION;
+        boot_mailbox.boot_record.flags = 0U;
+        boot_mailbox.boot_record.attempts = 0U;
+    }
+
+#if defined(CONFIG_BOOT_USING_WATCHDOG)
+    boot_mailbox.boot_record.flags |= SUNIV_BOOT_RECORD_FLAG_WATCHDOG;
+    if (boot_mailbox.boot_record.attempts >= 3U)
+    {
+        kprintf("Watchdog reset loop: %u consecutive boots; staying in FEL\r\n",
+                boot_mailbox.boot_record.attempts);
+        /* Clear the counter before entering FEL so a later reset starts a
+         * fresh sequence instead of trapping the board in FEL forever. */
+        boot_mailbox.boot_record.attempts = 0U;
+        hal_cpu_dcache_clean((void *)&boot_mailbox, sizeof(boot_mailbox));
+        request_fel_reboot();
+    }
+
+    /* Record the boot attempt before the application can confirm it, then arm
+     * the watchdog last: everything above this point must fit in the timeout
+     * after the jump. */
+    boot_mailbox.boot_record.attempts++;
+#else
+    boot_mailbox.boot_record.flags &= ~SUNIV_BOOT_RECORD_FLAG_WATCHDOG;
+#endif
+
+    hal_cpu_dcache_clean((void *)&boot_mailbox, sizeof(boot_mailbox));
+#if defined(CONFIG_BOOT_USING_WATCHDOG)
+    hal_watchdog_start(CONFIG_BOOT_WATCHDOG_TIMEOUT_MS);
+#endif
 
     /* jump to image */
     kprintf("Starting Images..\r\n");

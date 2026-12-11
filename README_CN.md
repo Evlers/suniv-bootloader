@@ -189,8 +189,9 @@ xfel spinor write 0x0000C000 bootlogo.bmp
 ```
 
 当前实现只将 `0x00000000`-`0x00007fff` 的低 32 KiB SRAM 视为可靠区域。
-链接脚本将最后 32 字节（`0x7fe0`-`0x7fff`）保留给 Boot Mailbox，其余
-32736 字节用于 Bootloader 的 SRAM 链接段和各 CPU 模式栈；超出该范围会在链接时失败。
+链接脚本将最后 64 字节（`0x7fc0`-`0x7fff`）保留给 Boot Mailbox：前 16 字节是
+`boot_record`，偏移 16-31 预留扩展，FEL 上下文仍在 `0x7fe0`。其余 32704
+字节用于 Bootloader 的 SRAM 链接段和各 CPU 模式栈；超出该范围会在链接时失败。
 
 Bootloader 的可加载部分会复制到 DDR `0x81F80000` 后继续执行，以加快后续操作；
 但初始镜像仍由 BootROM 装入 SRAM，数据、BSS 和栈也继续受上述 32 KiB SRAM
@@ -251,31 +252,41 @@ python3 tools/mkcontainer.py --input zephyr.bin --output zephyr.img \
 
 ### Boot Mailbox 与返回 FEL 模式
 
-Bootloader 与 Application 通过 `.boot_mailbox` 中固定 32 字节的
+Bootloader 与 Application 通过 `.boot_mailbox` 中固定 64 字节的
 `suniv_boot_mailbox` 通信，其 ABI 如下：
 
 | 偏移 | 大小 | 字段 | 方向 |
 | ---: | ---: | --- | --- |
-| `0` | 24 字节 | FEL CPU 上下文 | BROM/Bootloader 内部 |
-| `24` | 4 字节 | `return_to_fel` 请求 | Application 到 Bootloader |
-| `28` | 4 字节 | 已校验的 `dram_size_mb`，单位 MiB | Bootloader 到 Application |
+| `0` | 4 字节 | `boot_record.magic` = `0x424f4f54`（`BOOT`） | Bootloader |
+| `4` | 4 字节 | `boot_record.version` = 1 | Bootloader |
+| `8` | 4 字节 | `boot_record.flags`，bit0 = 看门狗计数有效 | Bootloader |
+| `12` | 4 字节 | `boot_record.attempts` | Bootloader 写，Application 清零 |
+| `16` | 16 字节 | `boot_record.reserved` | - |
+| `32` | 24 字节 | `fel_context` | BROM/Bootloader 内部 |
+| `56` | 4 字节 | `fel_request` | Application 到 Bootloader |
+| `60` | 4 字节 | `dram_size_mb`，单位 MiB | Bootloader 到 Application |
 
-Application 直接写偏移 24，clean 该字的 D-cache，然后执行看门狗复位：
+Bootloader 每次启动都会初始化 `boot_record.magic` 和 `boot_record.version`；
+`flags` 表示当前启用的能力，bit0 在启用 `CONFIG_BOOT_USING_WATCHDOG` 时置位，
+只有此时 `attempts` 才有意义。FEL 上下文保持原来的绝对地址 `0x7fe0`，
+`fel_request`/`dram_size_mb` 位于 `0x7ff8`/`0x7ffc`。
+
+Application 直接写偏移 56，clean 该字的 D-cache，然后执行看门狗复位：
 
 ```c
-#define SUNIV_BOOT_MAILBOX_ADDR 0x7fe0U
-#define SUNIV_BOOT_FEL_MAGIC    0xAA55AA55U
+#define SUNIV_BOOT_MAILBOX_ADDR     0x7fc0U
+#define SUNIV_BOOT_MAILBOX_FEL_MAGIC 0xAA55AA55U
 
 volatile uint32_t *request =
-    (volatile uint32_t *)(SUNIV_BOOT_MAILBOX_ADDR + 24U);
+    (volatile uint32_t *)(SUNIV_BOOT_MAILBOX_ADDR + 56U);
 
-*request = SUNIV_BOOT_FEL_MAGIC;
+*request = SUNIV_BOOT_MAILBOX_FEL_MAGIC;
 cache_clean_range((void *)request, sizeof(*request));
 machine_reset();
 ```
 
 `cache_clean_range()` 和 `machine_reset()` 由应用或平台提供，邮箱 ABI 只定义
-请求字。偏移 28 是 Bootloader 检测到的 DRAM 容量；`0` 表示不可用或无效。
+请求字。偏移 60 是 Bootloader 检测到的 DRAM 容量；`0` 表示不可用或无效。
 
 Bootloader 使用该探测容量建立 MMU 映射并校验 Application 装载范围。若探测到
 16 MiB 或其他不支持的容量，则在 Bootloader 搬移前请求看门狗复位并进入 BROM FEL。
@@ -284,23 +295,38 @@ Bootloader 在复位入口最早阶段消费 FEL 请求，在修改时钟、DRAM
 状态之前进入 BROM FEL。Bootloader 完成硬件初始化后不要直接调用 `return_to_fel`。
 
 Application 链接脚本将 `.boot_mailbox` 输入段放在
-**低 32 KiB SRAM 窗口的最后 32 字节**（`0x7fe0`-`0x7fff`）。由于低地址 SRAM
-别名在 `0x7fff` 以上的布局没有明确文档，共享 ABI 保守地只使用低 32 KiB；原邮箱
-地址 `0x8fe0` 实测会在 DEBE 初始化期间丢失内容，因此不再使用：
+**低 32 KiB SRAM 窗口的最后 64 字节**（`0x7fc0`-`0x7fff`）。邮箱最前面的 16
+字节是 `boot_record`（magic/version/flags/attempts），偏移 16-31 预留扩展，
+FEL 上下文仍在 `0x7fe0`。开启
+`CONFIG_BOOT_USING_WATCHDOG` 时，Bootloader 在跳转前把计数加一、清理该结构的
+D-cache 并武装 wdt0（超时由 `CONFIG_BOOT_WATCHDOG_TIMEOUT_MS` 配置，
+1-16 s，默认 16 s）；Application 首次喂狗后通过 `suniv_boot_confirm_boot()`
+清零。镜像在武装之前已经完成装载，所以装载时间不计入超时，覆盖的只是跳转后到
+Application 第一次喂狗之间的启动时间。连续 3 次未确认启动会打印告警并停在
+FEL，不再启动 Application；进入 FEL 前会清零计数，避免下次复位仍然直接进
+FEL。该选项默认关闭以兼容老项目，`evlers_reel` profile 显式打开。
+
+无人参与的调试（例如自动化或 AI 会话）建议用
+`tools/fel_debug_run.sh <image.bin> [load-address]` 加载 DDR 镜像：脚本执行
+`xfel ddr`、`xfel write`，在 `exec` 之前武装看门狗，镜像卡死会自动复位 SoC，
+不需要手动断电。交互式调试也可以手动执行同样的步骤。
+
+由于低地址 SRAM 别名在 `0x7fff` 以上的布局没有明确文档，共享 ABI 保守地只使用
+低 32 KiB；原邮箱地址 `0x8fe0` 实测会在 DEBE 初始化期间丢失内容，因此不再使用：
 
 ```
 /* Memory Spaces Definitions */
 MEMORY
 {
-    dram  (rwx) : ORIGIN = DRAM_START_ADDRESS, LENGTH = DRAM_SIZE
-    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + 32k - 32, LENGTH = 32
+    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = 32k - 64
+    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + 32k - 64, LENGTH = 64
 }
 
 SECTIONS
 {
     ...
-    /* Bootloader/application mailbox for the FEL context, reboot request,
-     * and detected DRAM size.
+    /* Bootloader/application mailbox: retained boot state, FEL context,
+     * reboot request and detected DRAM size.
      */
     .boot_mailbox (NOLOAD):
     {

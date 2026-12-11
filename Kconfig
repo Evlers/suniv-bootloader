@@ -34,6 +34,34 @@ config BOOT_USING_LOGO
       Initialize the LCD and display an RGB565 BMP while the Application is
       loaded from SPI NOR.
 
+config BOOT_USING_WATCHDOG
+    bool "Arm wdt0 before jumping to the Application"
+    default n
+    help
+      Start the hardware watchdog with a 16 s timeout immediately before the
+      Application jump and count consecutive unconfirmed boots in the retained
+      SRAM boot state at 0x7fd8. The Application must re-arm the watchdog and
+      report activity; otherwise the SoC resets.
+
+      The image is loaded before the watchdog is armed, so the load time is
+      not part of the timeout. The timeout covers only the application boot
+      until its first feed.
+
+      Disabled by default so existing profiles keep their previous boot flow.
+      Enable it in a board profile when the Application supports the
+      boot mailbox confirmation API.
+
+config BOOT_WATCHDOG_TIMEOUT_MS
+    int "Watchdog timeout before the first Application feed (ms)"
+    depends on BOOT_USING_WATCHDOG
+    range 1000 16000
+    default 16000
+    help
+      Timeout armed immediately before the jump. It must cover the
+      Application boot until its first watchdog feed. The hardware supports
+      1/2/3/4/5/6/8/10/12/14/16 s intervals and the driver selects the first
+      supported interval not shorter than the requested value.
+
 choice BOOT_IMAGE_FORMAT
     prompt "Application image format"
     default BOOT_IMAGE_BIN
