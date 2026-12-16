@@ -12,7 +12,14 @@ ENTRY(_start)
 
 /* Define the SRAM start address and size */
 SRAM_START_ADDRESS = 0x00000000;
-SRAM_SIZE = 32k;            /* Only the low 32 KiB SRAM window is considered reliable */
+SRAM_SIZE = 32k;            /* Low 32 KiB window loaded and executed by the BROM */
+
+/* The boot mailbox lives in the separate SRAM window above 0x8800, which is
+ * not touched by DEFE/display.  xfel's FEL payloads and SPI staging buffers
+ * also cover this range, so the bootloader validates and reinitializes it.
+ */
+MAILBOX_ADDRESS = 0xB000;
+MAILBOX_SIZE = 64;
 
 /* The Bootloader enters in SRAM, then copies its loadable image to this DRAM
  * address. Keeping it inside the lowest 32 MiB supports both detected parts.
@@ -31,8 +38,8 @@ STACK_SIZE = 0x1000;        /* 4KB */
 /* Memory Spaces Definitions */
 MEMORY
 {
-    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE - 64
-    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + SRAM_SIZE - 64, LENGTH = 64
+    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = SRAM_SIZE
+    mbox  (rw)  : ORIGIN = MAILBOX_ADDRESS, LENGTH = MAILBOX_SIZE
 }
 
 SECTIONS
@@ -98,6 +105,7 @@ SECTIONS
         PROVIDE(__boot_mailbox_end = .);
         . = ALIGN(4);
     } > mbox
+    ASSERT(SIZEOF(.boot_mailbox) == MAILBOX_SIZE, "Unexpected boot mailbox size")
 
     /* Stack section */
     .stack :

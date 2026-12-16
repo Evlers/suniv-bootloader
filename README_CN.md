@@ -188,10 +188,12 @@ xfel spinor write 0x0000C000 bootlogo.bmp
                                         -> 跳转到已加载的 Application
 ```
 
-当前实现只将 `0x00000000`-`0x00007fff` 的低 32 KiB SRAM 视为可靠区域。
-链接脚本将最后 64 字节（`0x7fc0`-`0x7fff`）保留给 Boot Mailbox：前 16 字节是
-`boot_record`，偏移 16-31 预留扩展，FEL 上下文仍在 `0x7fe0`。其余 32704
-字节用于 Bootloader 的 SRAM 链接段和各 CPU 模式栈；超出该范围会在链接时失败。
+Bootloader 的 SRAM 链接段和各 CPU 模式栈使用低 32 KiB SRAM
+（`0x00000000`-`0x00007fff`），超出会在链接时失败。Boot Mailbox 位于独立的
+64 字节窗口 `0xB000`-`0xB03F`：DEFE/DEBE/显示路径不使用该区域，复位和看门狗
+复位后内容保留；但 xfel 把 `0x8800`-`0xB5FF` 用作 FEL payload 和 SPI 收发缓冲
+（`swapbuf` 覆盖 `0xA800`-`0xB5FF`），大块 xfel `spinor`/`spinand` 操作可能覆盖
+邮箱。正常启动时，Bootloader 校验启动记录并写入本次探测到的 DRAM 容量。
 
 Bootloader 的可加载部分会复制到 DDR `0x81F80000` 后继续执行，以加快后续操作；
 但初始镜像仍由 BootROM 装入 SRAM，数据、BSS 和栈也继续受上述 32 KiB SRAM
@@ -252,41 +254,39 @@ python3 tools/mkcontainer.py --input zephyr.bin --output zephyr.img \
 
 ### Boot Mailbox 与返回 FEL 模式
 
-Bootloader 与 Application 通过 `.boot_mailbox` 中固定 64 字节的
-`suniv_boot_mailbox` 通信，其 ABI 如下：
+Bootloader 和应用在 SRAM `0xB000` 至 `0xB03F` 共享 64 字节的
+`suniv_boot_mailbox`。下表偏移和长度均以字节为单位，所有字段均为小端 32 位字。
 
-| 偏移 | 大小 | 字段 | 方向 |
+| 偏移 | 长度 | 字段 | 含义 |
 | ---: | ---: | --- | --- |
-| `0` | 4 字节 | `boot_record.magic` = `0x424f4f54`（`BOOT`） | Bootloader |
-| `4` | 4 字节 | `boot_record.version` = 1 | Bootloader |
-| `8` | 4 字节 | `boot_record.flags`，bit0 = 看门狗计数有效 | Bootloader |
-| `12` | 4 字节 | `boot_record.attempts` | Bootloader 写，Application 清零 |
-| `16` | 16 字节 | `boot_record.reserved` | - |
-| `32` | 24 字节 | `fel_context` | BROM/Bootloader 内部 |
-| `56` | 4 字节 | `fel_request` | Application 到 Bootloader |
-| `60` | 4 字节 | `dram_size_mb`，单位 MiB | Bootloader 到 Application |
+| 0 | 4 | `boot_record.magic` | `0x424F4F54` (`BOOT`) |
+| 4 | 4 | `boot_record.version` | 3 |
+| 8 | 4 | `boot_record.flags` | 位 0 表示启用看门狗计数 |
+| 12 | 4 | `boot_record.attempts` | 连续未确认的跳转次数 |
+| 16 | 4 | `boot_record.dram_size_mb` | 32 或 64 MiB，未知时为 0 |
+| 20 | 8 | `boot_record.reserved` | 写零 |
+| 28 | 4 | `boot_record.crc32` | 字节 0 至 27 的 CRC-32/IEEE |
+| 32 | 16 | `fel_context` | BROM 的 SP、LR、CPSR、SCTLR |
+| 48 | 4 | `fel_request.magic` | `0xAA55AA55` |
+| 52 | 4 | `fel_request.check` | `0x55AA55AA`，最后写入 |
+| 56 | 8 | `reserved` | 未使用 |
 
-Bootloader 每次启动都会初始化 `boot_record.magic` 和 `boot_record.version`；
-`flags` 表示当前启用的能力，bit0 在启用 `CONFIG_BOOT_USING_WATCHDOG` 时置位，
-只有此时 `attempts` 才有意义。FEL 上下文保持原来的绝对地址 `0x7fe0`，
-`fel_request`/`dram_size_mb` 位于 `0x7ff8`/`0x7ffc`。
+启动记录占前 32 字节。CRC 包含 magic 和记录内的保留字，使用反射多项式
+`0xEDB88320`，初值和最终异或值均为 `0xFFFFFFFF`。更新时先构造完整记录，
+清除 SRAM 中的 magic，写入数据和 CRC，执行数据同步屏障，最后发布 magic。
+Zephyr 在关中断期间读取快照或确认启动，清零计数时保留容量并重算 CRC。
+直接通过 FEL 启动且没有有效交接记录时，`suniv_boot_get_dram_size_mb()`
+返回 `-ENODATA`。
 
-Application 直接写偏移 56，clean 该字的 D-cache，然后执行看门狗复位：
+BROM 上下文和一次性 FEL 请求独立于启动记录。启动汇编先保存上下文，再读出并
+清除两个请求字。只有两个请求字、magic、版本和 CRC 都匹配时才进入 FEL。
+即使 xfel 的 SPI 缓冲区恰好写入了两个请求字，损坏的记录也不会触发请求。
+CRC 用于检测意外损坏，不提供身份认证。
 
-```c
-#define SUNIV_BOOT_MAILBOX_ADDR     0x7fc0U
-#define SUNIV_BOOT_MAILBOX_FEL_MAGIC 0xAA55AA55U
-
-volatile uint32_t *request =
-    (volatile uint32_t *)(SUNIV_BOOT_MAILBOX_ADDR + 56U);
-
-*request = SUNIV_BOOT_MAILBOX_FEL_MAGIC;
-cache_clean_range((void *)request, sizeof(*request));
-machine_reset();
-```
-
-`cache_clean_range()` 和 `machine_reset()` 由应用或平台提供，邮箱 ABI 只定义
-请求字。偏移 60 是 Bootloader 检测到的 DRAM 容量；`0` 表示不可用或无效。
+Zephyr 通过 `suniv_boot_request_fel()` 请求复位。其他应用应关闭中断，
+先清除 `fel_request.check`，保留有效记录。记录无效时发布一条标志、计数和
+容量均为零的记录。再依次写入请求 magic 和 check，各阶段之间执行数据
+同步屏障，最后触发看门狗复位。
 
 Bootloader 使用该探测容量建立 MMU 映射并校验 Application 装载范围。若探测到
 16 MiB 或其他不支持的容量，则在 Bootloader 搬移前请求看门狗复位并进入 BROM FEL。
@@ -294,32 +294,25 @@ Bootloader 使用该探测容量建立 MMU 映射并校验 Application 装载范
 Bootloader 在复位入口最早阶段消费 FEL 请求，在修改时钟、DRAM、SPI、MMU 或显示
 状态之前进入 BROM FEL。Bootloader 完成硬件初始化后不要直接调用 `return_to_fel`。
 
-Application 链接脚本将 `.boot_mailbox` 输入段放在
-**低 32 KiB SRAM 窗口的最后 64 字节**（`0x7fc0`-`0x7fff`）。邮箱最前面的 16
-字节是 `boot_record`（magic/version/flags/attempts），偏移 16-31 预留扩展，
-FEL 上下文仍在 `0x7fe0`。开启
-`CONFIG_BOOT_USING_WATCHDOG` 时，Bootloader 在跳转前把计数加一、清理该结构的
-D-cache 并武装 wdt0（超时由 `CONFIG_BOOT_WATCHDOG_TIMEOUT_MS` 配置，
+开启 `CONFIG_BOOT_USING_WATCHDOG` 时，Bootloader 在跳转前把计数加一、清理该结构
+的 D-cache 并武装 wdt0（超时由 `CONFIG_BOOT_WATCHDOG_TIMEOUT_MS` 配置，
 1-16 s，默认 16 s）；Application 首次喂狗后通过 `suniv_boot_confirm_boot()`
 清零。镜像在武装之前已经完成装载，所以装载时间不计入超时，覆盖的只是跳转后到
 Application 第一次喂狗之间的启动时间。连续 3 次未确认启动会打印告警并停在
 FEL，不再启动 Application；进入 FEL 前会清零计数，避免下次复位仍然直接进
-FEL。该选项默认关闭以兼容老项目，`evlers_reel` profile 显式打开。
+FEL。该选项默认关闭，`evlers_reel` profile 显式打开。
 
 无人参与的调试（例如自动化或 AI 会话）建议用
 `tools/fel_debug_run.sh <image.bin> [load-address]` 加载 DDR 镜像：脚本执行
 `xfel ddr`、`xfel write`，在 `exec` 之前武装看门狗，镜像卡死会自动复位 SoC，
 不需要手动断电。交互式调试也可以手动执行同样的步骤。
 
-由于低地址 SRAM 别名在 `0x7fff` 以上的布局没有明确文档，共享 ABI 保守地只使用
-低 32 KiB；原邮箱地址 `0x8fe0` 实测会在 DEBE 初始化期间丢失内容，因此不再使用：
-
 ```
 /* Memory Spaces Definitions */
 MEMORY
 {
-    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = 32k - 64
-    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + 32k - 64, LENGTH = 64
+    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = 32k
+    mbox  (rw)  : ORIGIN = 0xB000, LENGTH = 64
 }
 
 SECTIONS
@@ -336,12 +329,13 @@ SECTIONS
         PROVIDE(__boot_mailbox_end = .);
         . = ALIGN(4);
     } > mbox
+    ASSERT(SIZEOF(.boot_mailbox) == 64, "Unexpected boot mailbox size")
     ...
 }
 ```
-应用可以在自己的控制台提供 `fel` 命令；Bootloader 只定义邮箱请求。<br>
-利用`xfel`工具的`reset/exec`命令，可以实现`不按板子按钮`的`烧录和运行`的整个过程
 
+Zephyr 应用可通过 `fel` 命令请求进入 BROM。USB 重新枚举后，使用
+`xfel version` 验证连接，再通过 `xfel` 加载调试镜像。
 
 ### 启动日志（bin-image 示例）
 ```

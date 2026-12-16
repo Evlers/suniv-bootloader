@@ -111,7 +111,7 @@ _fiq:
  */
 .global reset
 reset:
-    /* Save boot params to fel_stash */
+    /* Save the BROM context in the mailbox before checking the request */
     b save_boot_params
 
 .global save_boot_params_ret

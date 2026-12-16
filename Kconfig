@@ -38,18 +38,17 @@ config BOOT_USING_WATCHDOG
     bool "Arm wdt0 before jumping to the Application"
     default n
     help
-      Start the hardware watchdog with a 16 s timeout immediately before the
+      Start the hardware watchdog with the configured timeout before the
       Application jump and count consecutive unconfirmed boots in the retained
-      SRAM boot state at 0x7fd8. The Application must re-arm the watchdog and
-      report activity; otherwise the SoC resets.
+      boot record at 0xB000. The Application must re-arm the watchdog,
+      feed it and confirm the boot after the first successful feed.
 
       The image is loaded before the watchdog is armed, so the load time is
       not part of the timeout. The timeout covers only the application boot
       until its first feed.
 
-      Disabled by default so existing profiles keep their previous boot flow.
-      Enable it in a board profile when the Application supports the
-      boot mailbox confirmation API.
+      Disabled by default. Enable it in a board profile when the Application
+      supports the boot mailbox confirmation API.
 
 config BOOT_WATCHDOG_TIMEOUT_MS
     int "Watchdog timeout before the first Application feed (ms)"

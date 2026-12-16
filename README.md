@@ -208,11 +208,14 @@ xfel spinor write 0x0000C000 bootlogo.bmp
                                         -> Jump to the loaded Application
 ```
 
-The current implementation treats only the lower 32 KiB SRAM window,
-`0x00000000`-`0x00007fff`, as reliable. The linker reserves the final 32 bytes
-(`0x7fe0`-`0x7fff`) for the Boot Mailbox and uses the remaining 32736 bytes for
-the Bootloader's SRAM-linked sections and CPU-mode stacks. The link fails if
-those sections exceed this region.
+The Bootloader's SRAM-linked sections and CPU-mode stacks stay within the
+lower 32 KiB SRAM window, `0x00000000`-`0x00007fff`; the link fails if they
+exceed it. The Boot Mailbox is a separate 64-byte window at
+`0xB000`-`0xB03F`: DEFE/DEBE/display do not use it and it survives resets,
+but xfel uses `0x8800`-`0xB5FF` for FEL payloads and SPI staging buffers
+(`swapbuf` covers `0xA800`-`0xB5FF`). Large xfel `spinor`/`spinand` operations
+can therefore overwrite the mailbox. On normal boot the Bootloader validates
+the record and publishes the newly detected DRAM capacity.
 
 The loadable part of the Bootloader is copied to DDR `0x81F80000` and continues
 executing there to speed up subsequent work. However, BootROM still loads the
@@ -276,45 +279,45 @@ python3 tools/mkcontainer.py --input zephyr.bin --output zephyr.img \
 
 ### Boot Mailbox and Return to FEL Mode
 
-The Bootloader and application share a 64-byte `suniv_boot_mailbox` in the
-`.boot_mailbox` section. Its ABI is fixed:
+The Bootloader and application share a 64-byte `suniv_boot_mailbox` in
+SRAM at `0xB000` through `0xB03F`. Offsets and sizes are in bytes. All
+fields are little-endian 32-bit words.
 
-| Offset | Size | Field | Direction |
+| Offset | Size | Field | Meaning |
 | ---: | ---: | --- | --- |
-| `0` | 4 bytes | `boot_record.magic` = `0x424f4f54` (`BOOT`) | Bootloader |
-| `4` | 4 bytes | `boot_record.version` = 1 | Bootloader |
-| `8` | 4 bytes | `boot_record.flags`, bit0 = watchdog counter valid | Bootloader |
-| `12` | 4 bytes | `boot_record.attempts` | Bootloader writes, Application clears |
-| `16` | 16 bytes | `boot_record.reserved` | - |
-| `32` | 24 bytes | `fel_context` | BROM/Bootloader internal |
-| `56` | 4 bytes | `fel_request` | Application to Bootloader |
-| `60` | 4 bytes | `dram_size_mb` | Bootloader to Application |
+| 0 | 4 | `boot_record.magic` | `0x424F4F54` (`BOOT`) |
+| 4 | 4 | `boot_record.version` | 3 |
+| 8 | 4 | `boot_record.flags` | Bit 0 enables watchdog accounting |
+| 12 | 4 | `boot_record.attempts` | Consecutive unconfirmed jumps |
+| 16 | 4 | `boot_record.dram_size_mb` | 32 or 64 MiB, 0 if unknown |
+| 20 | 8 | `boot_record.reserved` | Write zero |
+| 28 | 4 | `boot_record.crc32` | CRC-32/IEEE over bytes 0–27 |
+| 32 | 16 | `fel_context` | BROM SP, LR, CPSR, SCTLR |
+| 48 | 4 | `fel_request.magic` | `0xAA55AA55` |
+| 52 | 4 | `fel_request.check` | `0x55AA55AA`, written last |
+| 56 | 8 | `reserved` | Unused |
 
-The Bootloader initializes `boot_record.magic` and `boot_record.version` on
-every boot. `flags` advertises the active features: bit0 is set when the
-Bootloader is built with `CONFIG_BOOT_USING_WATCHDOG`, and only then is
-`attempts` meaningful. The FEL context keeps its historical absolute address
-`0x7fe0`, and `fel_request`/`dram_size_mb` are at `0x7ff8`/`0x7ffc`.
+The first 32 bytes form one boot record. The CRC includes the magic and
+reserved words. It uses reflected polynomial `0xEDB88320` with initial value
+and final XOR `0xFFFFFFFF`. Prepare a complete record locally, clear the SRAM
+magic, store the payload and CRC, drain writes, then publish the magic last.
+Zephyr snapshots and confirms the record with interrupts locked. Confirmation
+retains the capacity and recomputes the CRC when clearing the count. Without
+a valid handoff, a direct FEL image gets `-ENODATA` from
+`suniv_boot_get_dram_size_mb()`.
 
-The application writes the request to offset 56, flushes the D-cache for that
-word, and performs a watchdog reset:
+The BROM context and one-shot request are independent of the record. The
+entry assembly saves the context, then reads and clears both request words.
+FEL requires both words, a matching magic and version, and a valid CRC.
+An xfel SPI transfer can copy both request literals into SRAM. A damaged
+record rejects that pair. The CRC detects corruption and provides no
+authentication.
 
-```c
-#define SUNIV_BOOT_MAILBOX_ADDR      0x7fc0U
-#define SUNIV_BOOT_MAILBOX_FEL_MAGIC 0xAA55AA55U
-
-volatile uint32_t *request =
-    (volatile uint32_t *)(SUNIV_BOOT_MAILBOX_ADDR + 56U);
-
-*request = SUNIV_BOOT_MAILBOX_FEL_MAGIC;
-cache_clean_range((void *)request, sizeof(*request));
-machine_reset();
-```
-
-`cache_clean_range()` and `machine_reset()` are provided by the application or
-platform; the mailbox ABI only defines the request word. Offset 60 carries the
-DRAM size detected by the Bootloader; `0` means the value is unavailable or
-invalid.
+Zephyr calls `suniv_boot_request_fel()`. Other applications should disable
+interrupts, clear `fel_request.check` and preserve a valid record. If the
+record is invalid, publish a record with zero flags, attempts and capacity.
+Write the request magic followed by its check word, with data synchronization
+barriers between stages, then trigger a watchdog reset.
 
 The Bootloader uses this detected capacity for its MMU map and Application
 load-range validation. A 16 MiB or otherwise unsupported result requests a
@@ -324,18 +327,10 @@ The Bootloader consumes a FEL request at its earliest reset entry, before
 changing clocks, DRAM, SPI, MMU, or display state, and then enters the BROM FEL
 routine. Do not call `return_to_fel` after Bootloader hardware initialization.
 
-The Application linker script places the `.boot_mailbox` input section in
-the **last 64 bytes of the lower 32 KiB SRAM window** (`0x7fc0`-`0x7fff`).
-The remapped low SRAM alias is conservatively limited to 32 KiB for this shared
-ABI because its layout above `0x7fff` is undocumented. The former mailbox at
-`0x8fe0` was observed to lose its contents during DEBE initialization.
-
-The first 16 bytes of the mailbox hold the `boot_record` block; offsets 16-31
-are reserved for future fields. SRAM survives a watchdog reset, so the
-Bootloader increments the counter before every jump and
-the Application clears it after its first watchdog feed. After three
-consecutive unconfirmed boots the Bootloader reports the reset loop and stays
-in FEL instead of starting the Application. It clears the counter before
+With watchdog accounting enabled, the Bootloader increments the counter before
+every jump and the Application clears it after its first watchdog feed. After
+three consecutive unconfirmed boots the Bootloader reports the reset loop and
+stays in FEL instead of starting the Application. It clears the counter before
 requesting FEL, so a later reset starts a fresh sequence rather than trapping
 the board in FEL.
 
@@ -344,9 +339,8 @@ The Bootloader can arm `wdt0` immediately before the jump
 `CONFIG_BOOT_WATCHDOG_TIMEOUT_MS`, 1-16 s, default 16 s). The image is fully
 loaded before arming, so the load time is not part of the timeout; only the
 Application boot until its first feed is. The `evlers_reel` profile enables
-the option; profiles that predate the Application boot-mailbox confirmation
-keep the previous boot flow. For unattended debugging (for example an
-automated or AI-driven session) load DDR images with
+the option. For unattended debugging (for example an automated or AI-driven
+session) load DDR images with
 `tools/fel_debug_run.sh <image.bin> [load-address]`: it performs `xfel ddr`,
 `xfel write`, arms the watchdog and only then executes the image, so a crashed
 image resets the SoC instead of requiring a power cycle. Interactive sessions
@@ -356,8 +350,8 @@ may use the same sequence by hand.
 /* Memory Spaces Definitions */
 MEMORY
 {
-    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = 32k - 64
-    mbox  (rw)  : ORIGIN = SRAM_START_ADDRESS + 32k - 64, LENGTH = 64
+    sram  (rwx) : ORIGIN = SRAM_START_ADDRESS, LENGTH = 32k
+    mbox  (rw)  : ORIGIN = 0xB000, LENGTH = 64
 }
 
 SECTIONS
@@ -374,13 +368,14 @@ SECTIONS
         PROVIDE(__boot_mailbox_end = .);
         . = ALIGN(4);
     } > mbox
+    ASSERT(SIZEOF(.boot_mailbox) == 64, "Unexpected boot mailbox size")
     ...
 }
 ```
-An application can expose a `fel` command in its console; the Bootloader
-only defines the mailbox request.<br>
-With the `reset/exec` command of `xfel` tools, the whole process of `burning and runing` can be achieved `without pressing the button` of the board
 
+Zephyr applications can expose the `fel` command to request BROM entry.
+After USB re-enumerates, verify the connection with `xfel version` before
+loading a debug image.
 
 ### Startup Log (bin-image example)
 ```

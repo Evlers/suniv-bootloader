@@ -13,7 +13,6 @@
 #define HAL_TIMEOUT_CYCLES         0x00FFFFFFU
 #define SUPPORTED_DRAM_SIZE_32_MB  32U
 #define SUPPORTED_DRAM_SIZE_64_MB  64U
-#define FEL_REQUEST_MAGIC          SUNIV_BOOT_MAILBOX_FEL_MAGIC
 
 static struct hal_uart console_uart;
 static struct hal_spi boot_spi;
@@ -91,12 +90,14 @@ const struct hal_platform_config *hal_platform_config_get(void)
 
 uint32_t hal_platform_dram_size_mb(void)
 {
-    return boot_mailbox.dram_size_mb;
+    return boot_mailbox_dram_size_mb();
 }
 
 static void hal_platform_request_fel(void)
 {
-    boot_mailbox.fel_request = FEL_REQUEST_MAGIC;
+    /* Early init failed. Do not retain a previous probe result. */
+    boot_mailbox_publish_dram(0U);
+    boot_mailbox_request_fel();
     hal_watchdog_restart();
 }
 
@@ -138,10 +139,7 @@ void hal_platform_early_init(void)
         return;
     }
 
-    /* Publish only a validated capacity. The Application accepts the same
-     * two values and safely falls back to 32 MiB for direct FEL startup.
-     */
-    boot_mailbox.dram_size_mb = detected_size_mb;
+    boot_mailbox_publish_dram(detected_size_mb);
 }
 
 void hal_platform_runtime_prepare(void)
