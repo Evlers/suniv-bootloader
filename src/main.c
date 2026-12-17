@@ -275,7 +275,9 @@ int main(void)
     hal_cpu_dcache_clean((void *)application->load_address, image_size);
     hal_cpu_icache_invalidate((void *)application->load_address, image_size);
 
-    /* Commit the attempt only after the complete image is ready. */
+    /* Validate the boot record before handoff. Only a watchdog-enabled
+     * boot records an attempt and requires application confirmation.
+     */
     int result = boot_mailbox_prepare_jump();
 
     if (result != 0)

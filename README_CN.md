@@ -300,12 +300,11 @@ Bootloader 在复位入口最早阶段消费 FEL 请求，在修改时钟、DRAM
 清零。镜像在武装之前已经完成装载，所以装载时间不计入超时，覆盖的只是跳转后到
 Application 第一次喂狗之间的启动时间。连续 3 次未确认启动会打印告警并停在
 FEL，不再启动 Application；进入 FEL 前会清零计数，避免下次复位仍然直接进
-FEL。该选项默认关闭，`evlers_reel` profile 显式打开。
+FEL。
 
-无人参与的调试（例如自动化或 AI 会话）建议用
-`tools/fel_debug_run.sh <image.bin> [load-address]` 加载 DDR 镜像：脚本执行
-`xfel ddr`、`xfel write`，在 `exec` 之前武装看门狗，镜像卡死会自动复位 SoC，
-不需要手动断电。交互式调试也可以手动执行同样的步骤。
+`CONFIG_BOOT_USING_WATCHDOG` 默认关闭。普通启动不启用 `wdt0`，应用无需喂狗
+或确认启动，系统复位和进入 FEL 仍然可用。仅在应用能接管计时器并确认启动时
+开启该选项。
 
 ```
 /* Memory Spaces Definitions */

@@ -47,8 +47,8 @@ config BOOT_USING_WATCHDOG
       not part of the timeout. The timeout covers only the application boot
       until its first feed.
 
-      Disabled by default. Enable it in a board profile when the Application
-      supports the boot mailbox confirmation API.
+      Leave disabled for applications that do not take over the timer
+      and confirm boot. Software reset and FEL requests remain available.
 
 config BOOT_WATCHDOG_TIMEOUT_MS
     int "Watchdog timeout before the first Application feed (ms)"

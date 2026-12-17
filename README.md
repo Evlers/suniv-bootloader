@@ -334,17 +334,12 @@ stays in FEL instead of starting the Application. It clears the counter before
 requesting FEL, so a later reset starts a fresh sequence rather than trapping
 the board in FEL.
 
-The Bootloader can arm `wdt0` immediately before the jump
-(`CONFIG_BOOT_USING_WATCHDOG`, default n; timeout in
-`CONFIG_BOOT_WATCHDOG_TIMEOUT_MS`, 1-16 s, default 16 s). The image is fully
-loaded before arming, so the load time is not part of the timeout; only the
-Application boot until its first feed is. The `evlers_reel` profile enables
-the option. For unattended debugging (for example an automated or AI-driven
-session) load DDR images with
-`tools/fel_debug_run.sh <image.bin> [load-address]`: it performs `xfel ddr`,
-`xfel write`, arms the watchdog and only then executes the image, so a crashed
-image resets the SoC instead of requiring a power cycle. Interactive sessions
-may use the same sequence by hand.
+`CONFIG_BOOT_USING_WATCHDOG` defaults to `n`. A normal boot leaves `wdt0`
+off and requires no feed or boot confirmation. Reset and FEL requests
+remain available. If enabled, the Bootloader arms the timer after loading
+the image, immediately before the jump. `CONFIG_BOOT_WATCHDOG_TIMEOUT_MS`
+sets the interval to the first feed (1–16 s, default 16 s). Use this mode
+only with firmware that takes over the timer and confirms the boot.
 
 ```
 /* Memory Spaces Definitions */
